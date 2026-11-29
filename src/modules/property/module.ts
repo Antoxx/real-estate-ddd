@@ -14,7 +14,16 @@ export function createPropertyModule({ events, ...ctx }: PropertyModuleDeps) {
     const facade: PropertyFacade = {
         findProperty: async (id) => {
             const property = await ctx.properties.findById(id);
-            return property && { id: property.id, ownerId: property.ownerId, kind: property.details.kind };
+            if (!property) {
+                return null;
+            }
+            const { country, city, street, building } = property.address;
+            return {
+                id: property.id,
+                ownerId: property.ownerId,
+                kind: property.details.kind,
+                address: { country, city, street, building },
+            };
         },
     };
     return { router: propertyRouter(useCases), facade };

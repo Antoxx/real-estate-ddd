@@ -1,27 +1,67 @@
-import type { Clock, UnitOfWork } from '../../../shared/application/ports.ts';
+import type { Clock, EventPublisher, UnitOfWork } from '../../../shared/application/ports.ts';
 import type { LocalDate } from '../../../shared/kernel/dates.ts';
 import type { AccountId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
+import type { Money } from '../../../shared/kernel/money.ts';
 import type { OfferType, PropertyKind } from '../../../shared/kernel/published_language.ts';
 import type { Listing } from '../domain/listing.ts';
 
-/** Search works on published listings only. The criteria are data, not SQL: each adapter translates them. */
+/**
+ * A row of the search read model: one published listing with the data of its property, shaped
+ * for the list of results. It is derived from the aggregates and can be rebuilt from them.
+ */
+export type ListingCard = {
+    id: ListingId;
+    propertyId: PropertyId;
+    propertyKind: PropertyKind;
+    offerType: OfferType;
+    /** The price, the monthly rent or the nightly rate. */
+    price: Money;
+    address: PropertyAddress;
+};
+
+export type PropertyAddress = {
+    country: string;
+    city: string;
+    street: string;
+    building: string;
+};
+
+/** The criteria are data, not SQL: each adapter translates them. */
 export type ListingSearchCriteria = {
     offerType?: OfferType;
     propertyKind?: PropertyKind;
     maxPrice?: number;
+    /** Matched as a whole, ignoring case. */
+    city?: string;
+    limit: number;
+    offset: number;
+};
+
+export type ListingSearchResult = {
+    items: ListingCard[];
+    /** How many listings match the criteria, whatever the page. */
+    total: number;
+};
+
+/** The search read model. It holds published listings only, cheapest first. */
+export type ListingSearchIndex = {
+    put(card: ListingCard): Promise<void>;
+    /** A listing that is not in the index is not an error. */
+    remove(id: ListingId): Promise<void>;
+    search(criteria: ListingSearchCriteria): Promise<ListingSearchResult>;
 };
 
 export type ListingRepository = {
     save(listing: Listing): Promise<void>;
     findById(id: ListingId): Promise<Listing | null>;
     findByProperty(propertyId: PropertyId): Promise<Listing[]>;
-    search(criteria: ListingSearchCriteria): Promise<Listing[]>;
 };
 
 export type ListedProperty = {
     id: PropertyId;
     ownerId: AccountId;
     kind: PropertyKind;
+    address: PropertyAddress;
 };
 
 export type PropertyDirectory = {
@@ -39,8 +79,10 @@ export type MandateChecker = {
 
 export type ListingContext = {
     listings: ListingRepository;
+    search: ListingSearchIndex;
     properties: PropertyDirectory;
     mandates: MandateChecker;
+    events: EventPublisher;
     clock: Clock;
     uow: UnitOfWork;
 };

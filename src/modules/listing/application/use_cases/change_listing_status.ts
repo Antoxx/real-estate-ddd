@@ -20,5 +20,6 @@ export const changeListingStatus =
             }
             listing.apply(action);
             await ctx.listings.save(listing);
+            await ctx.events.publish(listing.pullEvents());
             return listing.toSnapshot();
         });

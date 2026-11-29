@@ -41,7 +41,8 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 | `POST /properties`, `GET /properties/:id` | Объект недвижимости |
 | `POST /agencies`, `POST /agencies/:id/agents` | Агентство и риелторы |
 | `POST /mandates`, `POST /mandates/:id/revoke` | Поручение владельца агентству |
-| `POST /listings`, `GET /listings`, `GET /listings/:id` | Объявление, поиск |
+| `POST /listings`, `GET /listings/:id` | Объявление |
+| `GET /listings` | Поиск опубликованных объявлений: `offer_type`, `property_kind`, `max_price`, `city`, `limit`, `offset`. Ответ — `{ items, total }`, дешёвые первыми |
 | `POST /listings/:id/{publish,suspend,close}` | Статус объявления |
 | `POST /bookings`, `GET /bookings/:id` | Посуточная бронь |
 | `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена |

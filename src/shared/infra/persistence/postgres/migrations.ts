@@ -41,6 +41,42 @@ const MIGRATIONS: Record<string, Migration> = {
             }
         },
     },
+    '002_listing_search': {
+        async up(db: Kysely<unknown>) {
+            const statements = [
+                `create table listing_search (
+           id text primary key,
+           property_id text not null,
+           property_kind text not null,
+           offer_type text not null,
+           price_amount bigint not null,
+           price_currency text not null,
+           country text not null,
+           city text not null,
+           street text not null,
+           building text not null
+         )`,
+                'create index on listing_search (offer_type, property_kind, price_amount)',
+                'create index on listing_search (lower(city))',
+                // The read model is derived data: fill it from the listings that are already published.
+                `insert into listing_search
+           select l.id, l.property_id, l.property_kind, l.offer_type, l.price_amount,
+                  coalesce(l.data #>> '{offer,price,currency}',
+                           l.data #>> '{offer,monthlyRent,currency}',
+                           l.data #>> '{offer,nightlyRate,currency}'),
+                  p.data #>> '{address,country}', p.data #>> '{address,city}',
+                  p.data #>> '{address,street}', p.data #>> '{address,building}'
+           from listing_listings l
+           join property_properties p on p.id = l.property_id
+           where l.status = 'published'`,
+                // Search no longer reads the listings table, so its search columns go away.
+                'alter table listing_listings drop column property_kind, drop column price_amount',
+            ];
+            for (const statement of statements) {
+                await sql.raw(statement).execute(db);
+            }
+        },
+    },
 };
 
 /** Applies the migrations that have not been applied yet. */

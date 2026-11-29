@@ -11,6 +11,7 @@ const TABLES = [
     'agency_mandates',
     'property_properties',
     'listing_listings',
+    'listing_search',
     'booking_calendars',
     'booking_bookings',
     'deal_deals',

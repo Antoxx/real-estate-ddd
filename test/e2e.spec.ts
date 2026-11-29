@@ -163,7 +163,45 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             await call('post', `/listings/${id}/publish`, owner);
 
             const found = await call('get', '/listings?offer_type=sale&max_price=1200000000');
-            expect(found.map((item: { id: string }) => item.id)).toContain(id);
+            expect(found.items.map((item: { id: string }) => item.id)).toContain(id);
+        });
+
+        it('searches published listings only, by city and price, cheapest first, page by page', async () => {
+            const owner = await account('owner');
+            const city = `Search-${name}`;
+            const inCity = async (price: number) => {
+                const { id: propertyId } = await call('post', '/properties', owner, {
+                    address: { ...ADDRESS, city },
+                    details: APARTMENT,
+                });
+                return listing(owner, propertyId, { type: 'sale', price: RUB(price) });
+            };
+            const [dear, cheap, middle] = [await inCity(300), await inCity(100), await inCity(200)];
+            const search = (query: string) => call('get', `/listings?city=${city.toUpperCase()}${query}`);
+
+            const all = await search('');
+            expect(all.total).toBe(3);
+            expect(all.items.map((item: { id: string }) => item.id)).toEqual([cheap, middle, dear]);
+            expect(all.items[0]).toMatchObject({
+                offerType: 'sale',
+                propertyKind: 'apartment',
+                price: RUB(100),
+                address: { city, street: ADDRESS.street },
+            });
+
+            const page = await search('&limit=1&offset=1');
+            expect(page.total).toBe(3);
+            expect(page.items.map((item: { id: string }) => item.id)).toEqual([middle]);
+            expect((await search('&max_price=200')).total).toBe(2);
+            expect((await search('&offer_type=short_term_rent')).total).toBe(0);
+            await call('get', '/listings?limit=1000', undefined, undefined, 400);
+
+            await call('post', `/listings/${cheap}/suspend`, owner);
+            await call('post', `/listings/${dear}/close`, owner);
+            expect((await search('')).items.map((item: { id: string }) => item.id)).toEqual([middle]);
+
+            await call('post', `/listings/${cheap}/publish`, owner);
+            expect((await search('')).total).toBe(2);
         });
 
         it('hands a sold property over: owner changes, listings close, future stays are cancelled', async () => {
@@ -184,6 +222,10 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             expect((await call('get', `/properties/${propertyId}`)).ownerId).toBe(buyer);
             expect((await call('get', `/listings/${saleId}`)).status).toBe('closed');
             expect((await call('get', `/listings/${rentId}`)).status).toBe('closed');
+            const stillOffered = (await call('get', '/listings?limit=100')).items.map(
+                (item: { propertyId: string }) => item.propertyId,
+            );
+            expect(stillOffered).not.toContain(propertyId);
             expect((await call('get', `/bookings/${stay.id}`, guest)).status).toBe('cancelled');
             expect(system.payments.charges).toContainEqual({
                 payerId: buyer,

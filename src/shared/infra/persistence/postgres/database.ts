@@ -19,10 +19,21 @@ export type Database = {
     property_properties: Doc;
     listing_listings: Doc & {
         property_id: string;
-        property_kind: string;
         offer_type: string;
         status: string;
-        price_amount: number;
+    };
+    /** A read model, not an aggregate: plain columns, no snapshot, no version. */
+    listing_search: {
+        id: string;
+        property_id: string;
+        property_kind: string;
+        offer_type: string;
+        price_amount: number | string;
+        price_currency: string;
+        country: string;
+        city: string;
+        street: string;
+        building: string;
     };
     booking_calendars: Doc;
     booking_bookings: Doc & { listing_id: string; status: string; hold_expires_at: Date | null };

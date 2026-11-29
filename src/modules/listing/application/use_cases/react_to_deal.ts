@@ -19,6 +19,7 @@ export const withdrawLeasedProperty =
                     continue;
                 }
                 await ctx.listings.save(listing);
+                await ctx.events.publish(listing.pullEvents());
             }
         });
 
@@ -33,5 +34,6 @@ export const closeListingsOfSoldProperty =
                 }
                 listing.apply('close');
                 await ctx.listings.save(listing);
+                await ctx.events.publish(listing.pullEvents());
             }
         });

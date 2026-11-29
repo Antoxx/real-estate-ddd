@@ -2,6 +2,7 @@ import { AggregateRoot, type Snapshot } from '../../../shared/kernel/aggregate_r
 import { conflict, invariant } from '../../../shared/kernel/errors.ts';
 import { newId, type AccountId, type ListingId, type PropertyId } from '../../../shared/kernel/ids.ts';
 import type { PropertyKind } from '../../../shared/kernel/published_language.ts';
+import type { ListingClosed, ListingPublished, ListingSuspended } from './events.ts';
 import { isOfferAllowed, validOffer, type Offer } from './offer.ts';
 
 export type ListingStatus = 'draft' | 'published' | 'suspended' | 'closed';
@@ -15,10 +16,12 @@ export type ListingSnapshot = {
     status: ListingStatus;
 } & Snapshot<ListingId>;
 
-const TRANSITIONS: Record<ListingAction, { from: ListingStatus[]; to: ListingStatus }> = {
-    publish: { from: ['draft', 'suspended'], to: 'published' },
-    suspend: { from: ['published'], to: 'suspended' },
-    close: { from: ['draft', 'published', 'suspended'], to: 'closed' },
+type ListingEvent = ListingPublished | ListingSuspended | ListingClosed;
+
+const TRANSITIONS: Record<ListingAction, { from: ListingStatus[]; to: ListingStatus; event: ListingEvent['type'] }> = {
+    publish: { from: ['draft', 'suspended'], to: 'published', event: 'listing.published' },
+    suspend: { from: ['published'], to: 'suspended', event: 'listing.suspended' },
+    close: { from: ['draft', 'published', 'suspended'], to: 'closed', event: 'listing.closed' },
 };
 
 /** One offer for one property. A property may be on sale and for rent at once: that is two listings. */
@@ -82,6 +85,8 @@ export class Listing extends AggregateRoot<ListingId> {
             throw conflict('invalid_listing_status', `Cannot ${action} a ${this.#status} listing`);
         }
         this.#status = transition.to;
+        const event: ListingEvent = { type: transition.event, listingId: this.id, propertyId: this.propertyId };
+        this.record(event);
     }
 
     /** The plain-data form that repositories store and use cases return. */

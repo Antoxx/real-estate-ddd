@@ -2,7 +2,7 @@ import { notFound } from '../../../../shared/kernel/errors.ts';
 import type { AccountId, ListingId, PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { ListingSnapshot } from '../../domain/listing.ts';
 import { canManage } from '../access.ts';
-import type { ListingContext, ListingSearchCriteria } from '../ports.ts';
+import type { ListingContext, ListingSearchCriteria, ListingSearchResult } from '../ports.ts';
 
 /** Returns a listing in any status or `not_found`. */
 export const getListing =
@@ -15,11 +15,11 @@ export const getListing =
         return listing.toSnapshot();
     };
 
-/** Published listings that match the criteria. */
+/** Published listings that match the criteria. Answered by the read model: no aggregate is loaded. */
 export const searchListings =
     (ctx: ListingContext) =>
-    async (criteria: ListingSearchCriteria): Promise<ListingSnapshot[]> =>
-        (await ctx.listings.search(criteria)).map((listing) => listing.toSnapshot());
+    (criteria: ListingSearchCriteria): Promise<ListingSearchResult> =>
+        ctx.search.search(criteria);
 
 /** Every listing of a property, closed ones included. */
 export const listByProperty =

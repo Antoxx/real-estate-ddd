@@ -5,6 +5,7 @@ export type PropertyView = {
     id: PropertyId;
     ownerId: AccountId;
     kind: PropertyKind;
+    address: { country: string; city: string; street: string; building: string };
 };
 
 export type PropertyFacade = {

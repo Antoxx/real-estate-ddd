@@ -42,6 +42,7 @@ export function buildApp(options: AppOptions) {
     });
     const listing = createListingModule({
         listings: persistence.listings,
+        listingSearch: persistence.listingSearch,
         property: property.facade,
         agency: agency.facade,
         events,

@@ -1,11 +1,14 @@
 import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/in_memory.ts';
-import type { ListingRepository } from '../../../application/ports.ts';
+import type { ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
-import { headlinePrice } from '../../../domain/offer.ts';
 
-/** Repositories of the context that keep snapshots in memory. */
-export function inMemoryListingPersistence(db: InMemoryDatabase): { listings: ListingRepository } {
+/** Repositories and the search read model of the context, kept in memory. */
+export function inMemoryListingPersistence(db: InMemoryDatabase): {
+    listings: ListingRepository;
+    listingSearch: ListingSearchIndex;
+} {
     const store = db.store<ListingSnapshot>();
+    const cards = db.table<ListingCard>();
     return {
         listings: {
             save: async (listing) => store.save(listing, listing.toSnapshot()),
@@ -15,16 +18,26 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): { listings: Li
             },
             findByProperty: async (propertyId) =>
                 store.find((row) => row.propertyId === propertyId).map(Listing.restore),
-            search: async (criteria) =>
-                store
+        },
+        listingSearch: {
+            put: async (card) => cards.put(card),
+            remove: async (id) => cards.remove(id),
+            search: async (criteria) => {
+                const city = criteria.city?.toLowerCase();
+                const matched = cards
                     .find(
-                        (row) =>
-                            row.status === 'published' &&
-                            (!criteria.offerType || row.offer.type === criteria.offerType) &&
-                            (!criteria.propertyKind || row.propertyKind === criteria.propertyKind) &&
-                            (criteria.maxPrice === undefined || headlinePrice(row.offer).amount <= criteria.maxPrice),
+                        (card) =>
+                            (!criteria.offerType || card.offerType === criteria.offerType) &&
+                            (!criteria.propertyKind || card.propertyKind === criteria.propertyKind) &&
+                            (criteria.maxPrice === undefined || card.price.amount <= criteria.maxPrice) &&
+                            (!city || card.address.city.toLowerCase() === city),
                     )
-                    .map(Listing.restore),
+                    .sort((a, b) => a.price.amount - b.price.amount || a.id.localeCompare(b.id));
+                return {
+                    items: matched.slice(criteria.offset, criteria.offset + criteria.limit),
+                    total: matched.length,
+                };
+            },
         },
     };
 }

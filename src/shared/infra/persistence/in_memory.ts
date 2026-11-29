@@ -42,6 +42,39 @@ export class InMemoryStore<S extends Snapshot> {
     }
 }
 
+/**
+ * A table of plain rows for a read model: no versions, the last write wins.
+ * Copies on the way in and out like `InMemoryStore`, and takes part in the same transactions.
+ */
+export class InMemoryTable<R extends { id: string }> {
+    #rows = new Map<string, R>();
+
+    /** Inserts the row or replaces the one with the same id. */
+    put(row: R): void {
+        this.#rows.set(row.id, structuredClone(row));
+    }
+
+    /** Removes the row; a missing one is not an error. */
+    remove(id: string): void {
+        this.#rows.delete(id);
+    }
+
+    /** Copies of the rows that match the predicate. */
+    find(predicate: (row: R) => boolean): R[] {
+        return [...this.#rows.values()].filter(predicate).map((row) => structuredClone(row));
+    }
+
+    /** The current rows, to be given back to `restore`. */
+    backup(): Map<string, R> {
+        return new Map(this.#rows);
+    }
+
+    /** Puts back the rows taken by `backup`. */
+    restore(rows: Map<string, R>): void {
+        this.#rows = rows;
+    }
+}
+
 type Restorable = { backup(): unknown; restore(rows: never): void };
 
 /**
@@ -61,6 +94,13 @@ export class InMemoryDatabase implements UnitOfWork {
         const store = new InMemoryStore<S>();
         this.#stores.push(store);
         return store;
+    }
+
+    /** Creates a read-model table that takes part in the transactions of this database. */
+    table<R extends { id: string }>(): InMemoryTable<R> {
+        const table = new InMemoryTable<R>();
+        this.#stores.push(table);
+        return table;
     }
 
     /** Runs the work as one transaction; a nested call joins the transaction that is already open. */

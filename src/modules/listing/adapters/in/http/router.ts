@@ -26,17 +26,26 @@ const offerSchema = z.discriminatedUnion('type', [
         bookingMode: z.enum(['instant', 'request']),
     }),
 ]);
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
+
 const createSchema = z.object({ propertyId: z.string(), offer: offerSchema });
 const searchSchema = z
     .object({
         offer_type: offerTypeSchema.optional(),
         property_kind: propertyKindSchema.optional(),
         max_price: z.coerce.number().int().nonnegative().optional(),
+        city: z.string().trim().min(1).optional(),
+        limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+        offset: z.coerce.number().int().nonnegative().default(0),
     })
     .transform((query) => ({
         offerType: query.offer_type,
         propertyKind: query.property_kind,
         maxPrice: query.max_price,
+        city: query.city,
+        limit: query.limit,
+        offset: query.offset,
     }));
 
 /** HTTP routes of the context: parses the request, calls a use case, sends the result. */

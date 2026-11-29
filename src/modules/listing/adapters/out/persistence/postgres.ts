@@ -1,22 +1,24 @@
+import { sql } from 'kysely';
 import type { PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
-import type { ListingRepository } from '../../../application/ports.ts';
+import type { ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
-import { headlinePrice } from '../../../domain/offer.ts';
 
 const TABLE = 'listing_listings';
+const SEARCH = 'listing_search';
 
-/** Repositories of the context that keep snapshots in PostgreSQL. */
-export function postgresListingPersistence(pg: PostgresContext): { listings: ListingRepository } {
+/** Repositories and the search read model of the context, kept in PostgreSQL. */
+export function postgresListingPersistence(pg: PostgresContext): {
+    listings: ListingRepository;
+    listingSearch: ListingSearchIndex;
+} {
     const restore = (row: { data: unknown }) => Listing.restore(row.data as ListingSnapshot);
     return {
         listings: {
             save: (listing) =>
                 pg.save(TABLE, listing, listing.toSnapshot(), {
                     property_id: listing.propertyId,
-                    property_kind: listing.propertyKind,
                     offer_type: listing.offer.type,
                     status: listing.status,
-                    price_amount: headlinePrice(listing.offer).amount,
                 }),
             findById: async (id) => {
                 const row = await pg.db.selectFrom(TABLE).select('data').where('id', '=', id).executeTakeFirst();
@@ -30,8 +32,28 @@ export function postgresListingPersistence(pg: PostgresContext): { listings: Lis
                     .execute();
                 return rows.map(restore);
             },
+        },
+        listingSearch: {
+            put: async (card) => {
+                const columns = {
+                    property_id: card.propertyId,
+                    property_kind: card.propertyKind,
+                    offer_type: card.offerType,
+                    price_amount: card.price.amount,
+                    price_currency: card.price.currency,
+                    ...card.address,
+                };
+                await pg.db
+                    .insertInto(SEARCH)
+                    .values({ id: card.id, ...columns })
+                    .onConflict((conflict) => conflict.column('id').doUpdateSet(columns))
+                    .execute();
+            },
+            remove: async (id) => {
+                await pg.db.deleteFrom(SEARCH).where('id', '=', id).execute();
+            },
             search: async (criteria) => {
-                let query = pg.db.selectFrom(TABLE).select('data').where('status', '=', 'published');
+                let query = pg.db.selectFrom(SEARCH);
                 if (criteria.offerType) {
                     query = query.where('offer_type', '=', criteria.offerType);
                 }
@@ -41,7 +63,36 @@ export function postgresListingPersistence(pg: PostgresContext): { listings: Lis
                 if (criteria.maxPrice !== undefined) {
                     query = query.where('price_amount', '<=', criteria.maxPrice);
                 }
-                return (await query.execute()).map(restore);
+                if (criteria.city) {
+                    query = query.where(sql<string>`lower(city)`, '=', criteria.city.toLowerCase());
+                }
+                const [rows, count] = await Promise.all([
+                    query
+                        .selectAll()
+                        .orderBy('price_amount')
+                        .orderBy('id')
+                        .limit(criteria.limit)
+                        .offset(criteria.offset)
+                        .execute(),
+                    query.select(sql<string>`count(*)`.as('total')).executeTakeFirstOrThrow(),
+                ]);
+                return {
+                    items: rows.map((row): ListingCard => ({
+                        id: row.id as ListingCard['id'],
+                        propertyId: row.property_id as ListingCard['propertyId'],
+                        propertyKind: row.property_kind as ListingCard['propertyKind'],
+                        offerType: row.offer_type as ListingCard['offerType'],
+                        // node-postgres returns bigint as a string.
+                        price: { amount: Number(row.price_amount), currency: row.price_currency },
+                        address: {
+                            country: row.country,
+                            city: row.city,
+                            street: row.street,
+                            building: row.building,
+                        },
+                    })),
+                    total: Number(count.total),
+                };
             },
         },
     };
