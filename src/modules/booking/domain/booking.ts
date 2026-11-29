@@ -1,6 +1,6 @@
 import { AggregateRoot, type Snapshot } from '../../../shared/kernel/aggregate_root.ts';
-import { nights, type DateRange } from '../../../shared/kernel/dates.ts';
-import { conflict } from '../../../shared/kernel/errors.ts';
+import { nights, toLocalDate, type DateRange } from '../../../shared/kernel/dates.ts';
+import { conflict, invariant } from '../../../shared/kernel/errors.ts';
 import { newId, type AccountId, type BookingId, type ListingId } from '../../../shared/kernel/ids.ts';
 import { multiply, type Money } from '../../../shared/kernel/money.ts';
 import type { BookingPolicy } from './booking_policy.ts';
@@ -36,15 +36,25 @@ export class Booking extends AggregateRoot<BookingId> {
         this.#holdUntil = holdUntil;
     }
 
-    /** Starts a booking in the status the booking policy of the listing dictates. */
+    /**
+     * Starts a booking in the status the booking policy of the listing dictates.
+     * A stay starts today or later and lasts at least the minimal number of nights.
+     */
     static place(input: {
         listingId: ListingId;
         guestId: AccountId;
         range: DateRange;
         nightlyRate: Money;
+        minNights: number;
         policy: BookingPolicy;
         now: Date;
     }): Booking {
+        invariant(input.range.from >= toLocalDate(input.now), 'dates_in_past', 'A stay cannot start in the past');
+        invariant(
+            nights(input.range) >= input.minNights,
+            'stay_too_short',
+            `The minimal stay is ${input.minNights} night(s)`,
+        );
         return new Booking(
             newId(),
             0,

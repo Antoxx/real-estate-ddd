@@ -1,8 +1,9 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
-import { conflict, forbidden, notFound } from '../../../../shared/kernel/errors.ts';
+import { forbidden, notFound } from '../../../../shared/kernel/errors.ts';
 import type { PropertyId } from '../../../../shared/kernel/ids.ts';
 import { Listing, type ListingSnapshot } from '../../domain/listing.ts';
 import type { Offer } from '../../domain/offer.ts';
+import { assertOfferIsUnique } from '../../domain/portfolio.ts';
 import { canManage } from '../access.ts';
 import type { ListingContext } from '../ports.ts';
 
@@ -19,11 +20,7 @@ export const createListing =
                 throw forbidden('Only the owner or an agent with a mandate lists this property');
             }
 
-            // The rule spans several aggregates, so the use case checks it, not the Listing.
-            const others = await ctx.listings.findByProperty(property.id);
-            if (others.some((other) => other.isActive && other.offer.type === input.offer.type)) {
-                throw conflict('duplicate_listing', `The property already has an active ${input.offer.type} listing`);
-            }
+            assertOfferIsUnique(await ctx.listings.findByProperty(property.id), input.offer.type);
 
             const listing = Listing.create({
                 propertyId: property.id,

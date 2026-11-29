@@ -1,3 +1,4 @@
+import { expireStay } from '../../domain/stay.ts';
 import type { BookingContext } from '../ports.ts';
 
 /** Run on a timer: requests the owner did not answer in time expire and free their dates. */
@@ -8,11 +9,13 @@ export const expireStaleHolds = (ctx: BookingContext) => async (): Promise<numbe
         // One transaction per booking: a failure on one request does not keep the others held.
         await ctx.uow.run(async () => {
             const booking = await ctx.bookings.findById(stale.id);
-            if (!booking?.expire(now)) {
+            if (!booking) {
                 return;
             }
             const calendar = await ctx.calendars.get(booking.listingId);
-            calendar.release(booking.id);
+            if (!expireStay(booking, calendar, now)) {
+                return;
+            }
             await ctx.calendars.save(calendar);
             await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);

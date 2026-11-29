@@ -1,7 +1,7 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
-import { conflict } from '../../../../shared/kernel/errors.ts';
 import type { DealId } from '../../../../shared/kernel/ids.ts';
 import type { DealSnapshot } from '../../domain/deal.ts';
+import { signExclusively } from '../../domain/negotiation.ts';
 import type { DealContext } from '../ports.ts';
 import { assertParty, loadDealFor } from './load.ts';
 
@@ -19,11 +19,7 @@ export const signDeal =
             const { deal, party } = await loadDealFor(ctx, actor, id);
             assertParty(party, 'applicant', 'sign the deal');
 
-            const rivals = await ctx.deals.findByListing(deal.listingId);
-            if (rivals.some((rival) => rival.id !== deal.id && rival.isBinding)) {
-                throw conflict('listing_taken', 'Another deal for this listing is already signed');
-            }
-            deal.sign();
+            signExclusively(deal, await ctx.deals.findByListing(deal.listingId));
 
             await ctx.deals.save(deal);
             await ctx.events.publish(deal.pullEvents());

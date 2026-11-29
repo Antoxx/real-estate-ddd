@@ -1,8 +1,9 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
 import { toLocalDate } from '../../../../shared/kernel/dates.ts';
-import { conflict, invariant } from '../../../../shared/kernel/errors.ts';
+import { conflict } from '../../../../shared/kernel/errors.ts';
 import type { ListingId } from '../../../../shared/kernel/ids.ts';
-import { Deal, type DealSnapshot, type DealTerms } from '../../domain/deal.ts';
+import { Deal, type DealSnapshot } from '../../domain/deal.ts';
+import { termsFromOffer } from '../../domain/negotiation.ts';
 import type { DealContext } from '../ports.ts';
 
 export type ApplyForDealInput = {
@@ -17,33 +18,18 @@ export const applyForDeal =
     (actor: Actor, input: ApplyForDealInput): Promise<DealSnapshot> =>
         ctx.uow.run(async () => {
             const listing = await ctx.listings.find(input.listingId);
-            const { offer } = listing ?? {};
-            if (!listing || listing.status !== 'published' || !offer || offer.type === 'short_term_rent') {
+            if (!listing || listing.status !== 'published') {
                 throw conflict('listing_not_open', 'The listing is not open for a purchase or a lease');
             }
             if (await ctx.listings.canManage(listing.id, actor.accountId)) {
                 throw conflict('own_listing', 'The owner or their agent cannot apply to their own listing');
             }
 
-            let terms: DealTerms;
-            if (offer.type === 'sale') {
-                terms = { kind: 'purchase', price: offer.price };
-            } else {
-                invariant(input.lease, 'lease_terms_required', 'A lease needs a start date and a term');
-                terms = {
-                    kind: 'lease',
-                    monthlyRent: offer.monthlyRent,
-                    deposit: offer.deposit,
-                    ...input.lease,
-                };
-            }
-
             const deal = Deal.open({
                 listingId: listing.id,
                 propertyId: listing.propertyId,
                 applicantId: actor.accountId,
-                terms,
-                minTermMonths: offer.type === 'long_term_rent' ? offer.minTermMonths : undefined,
+                ...termsFromOffer(listing.offer, input.lease),
                 today: toLocalDate(ctx.clock.now()),
             });
             await ctx.deals.save(deal);

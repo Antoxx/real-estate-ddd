@@ -1,6 +1,7 @@
 import type { LocalDate } from '../../../../shared/kernel/dates.ts';
 import type { AccountId, PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { OfferType } from '../../../../shared/kernel/published_language.ts';
+import { actsForOwner, workingMandates } from '../../domain/representation.ts';
 import type { AgencyContext } from '../ports.ts';
 
 export type CanActForQuery = {
@@ -18,15 +19,15 @@ export const canActFor =
         if (!ownerId) {
             return false;
         }
+        const errand = { offerType: query.offerType, on: query.on, ownerId };
         const mandates = await ctx.mandates.findByProperty(query.propertyId);
-        for (const mandate of mandates) {
-            if (!mandate.allows(query.offerType, query.on, ownerId)) {
-                continue;
-            }
-            const agency = await ctx.agencies.findById(mandate.agencyId);
-            if (agency?.hasAgent(query.accountId)) {
-                return true;
-            }
-        }
-        return false;
+        const agencies = await Promise.all(
+            workingMandates(mandates, errand).map((mandate) => ctx.agencies.findById(mandate.agencyId)),
+        );
+        return actsForOwner(
+            query.accountId,
+            mandates,
+            agencies.filter((agency) => agency !== null),
+            errand,
+        );
     };

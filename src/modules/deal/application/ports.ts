@@ -2,6 +2,7 @@ import type { Clock, EventPublisher, UnitOfWork } from '../../../shared/applicat
 import type { AccountId, DealId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { Deal } from '../domain/deal.ts';
+import type { ListedOffer } from '../domain/negotiation.ts';
 
 export type DealRepository = {
     save(deal: Deal): Promise<void>;
@@ -14,10 +15,7 @@ export type DealListing = {
     id: ListingId;
     propertyId: PropertyId;
     status: 'draft' | 'published' | 'suspended' | 'closed';
-    offer:
-        | { type: 'sale'; price: Money }
-        | { type: 'long_term_rent'; monthlyRent: Money; deposit: Money; minTermMonths: number }
-        | { type: 'short_term_rent' };
+    offer: ListedOffer;
 };
 
 export type ListingCatalog = {

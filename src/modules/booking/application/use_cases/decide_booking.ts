@@ -2,6 +2,7 @@ import type { Actor } from '../../../../shared/application/ports.ts';
 import { forbidden, notFound } from '../../../../shared/kernel/errors.ts';
 import type { BookingId } from '../../../../shared/kernel/ids.ts';
 import type { BookingSnapshot } from '../../domain/booking.ts';
+import { confirmStay, rejectStay } from '../../domain/stay.ts';
 import type { BookingContext } from '../ports.ts';
 
 /** The owner or their agent answers a booking request. */
@@ -19,16 +20,14 @@ export const decideBooking =
 
             const calendar = await ctx.calendars.get(booking.listingId);
             if (decision === 'confirm') {
-                booking.confirm(ctx.clock.now());
-                calendar.confirm(booking.id);
+                confirmStay(booking, calendar, ctx.clock.now());
                 await ctx.payments.charge({
                     payerId: booking.guestId,
                     amount: booking.total,
                     reference: booking.id,
                 });
             } else {
-                booking.reject();
-                calendar.release(booking.id);
+                rejectStay(booking, calendar);
             }
 
             await ctx.calendars.save(calendar);

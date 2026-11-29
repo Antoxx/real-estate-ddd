@@ -3,12 +3,12 @@ import type { LocalDate } from '../../../../shared/kernel/dates.ts';
 import { forbidden, notFound } from '../../../../shared/kernel/errors.ts';
 import type { BookingId, PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { Booking, BookingSnapshot } from '../../domain/booking.ts';
+import { cancelStay } from '../../domain/stay.ts';
 import type { BookingContext } from '../ports.ts';
 
 async function cancel(ctx: BookingContext, booking: Booking): Promise<void> {
     const calendar = await ctx.calendars.get(booking.listingId);
-    booking.cancel();
-    calendar.release(booking.id);
+    cancelStay(booking, calendar);
     await ctx.calendars.save(calendar);
     await ctx.events.publish(calendar.pullEvents());
     await ctx.bookings.save(booking);

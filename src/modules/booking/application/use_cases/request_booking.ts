@@ -1,9 +1,10 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
-import { dateRange, nights, toLocalDate } from '../../../../shared/kernel/dates.ts';
-import { conflict, invariant } from '../../../../shared/kernel/errors.ts';
+import { dateRange } from '../../../../shared/kernel/dates.ts';
+import { conflict } from '../../../../shared/kernel/errors.ts';
 import type { ListingId } from '../../../../shared/kernel/ids.ts';
 import { bookingPolicyFor } from '../../domain/booking_policy.ts';
-import { Booking, type BookingSnapshot } from '../../domain/booking.ts';
+import type { BookingSnapshot } from '../../domain/booking.ts';
+import { reserveStay } from '../../domain/stay.ts';
 import type { BookingContext } from '../ports.ts';
 
 export type RequestBookingInput = {
@@ -25,37 +26,17 @@ export const requestBooking =
                 throw conflict('listing_not_bookable', 'The listing is not open for short-term booking');
             }
 
-            const now = ctx.clock.now();
-            const range = dateRange(input.from, input.to);
-            invariant(range.from >= toLocalDate(now), 'dates_in_past', 'A stay cannot start in the past');
-            invariant(
-                nights(range) >= listing.minNights,
-                'stay_too_short',
-                `The minimal stay is ${listing.minNights} night(s)`,
-            );
-
-            const booking = Booking.place({
-                listingId: listing.id,
+            const calendar = await ctx.calendars.get(listing.id);
+            const booking = reserveStay({
+                listing,
                 guestId: actor.accountId,
-                range,
-                nightlyRate: listing.nightlyRate,
+                range: dateRange(input.from, input.to),
                 policy: bookingPolicyFor(listing.bookingMode, ctx.holdTtlHour),
-                now,
+                calendar,
+                now: ctx.clock.now(),
             });
 
-            const calendar = await ctx.calendars.get(listing.id);
-            calendar.reserve(
-                {
-                    ref: booking.id,
-                    kind: booking.status === 'confirmed' ? 'booking' : 'hold',
-                    range,
-                    expiresAt: booking.holdExpiresAt,
-                },
-                now,
-            );
-
             await ctx.calendars.save(calendar);
-
             await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);
             if (booking.status === 'confirmed') {
