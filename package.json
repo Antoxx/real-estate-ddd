@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
     "dev": "tsx watch src/main/server.ts",
     "start": "tsx src/main/server.ts",
     "migrate": "tsx src/main/migrate.ts",

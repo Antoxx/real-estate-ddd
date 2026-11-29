@@ -1,0 +1,9 @@
+#!/bin/sh
+# The full gate before the code leaves the machine: types, lint with architecture rules, tests.
+# Tests run on in-memory storage; run them on PostgreSQL by hand when persistence code changed.
+# Skip once with: git push --no-verify
+set -e
+
+npm run typecheck
+npm run lint
+npm test

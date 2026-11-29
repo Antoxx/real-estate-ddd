@@ -1,0 +1,19 @@
+#!/bin/sh
+# Lints and format-checks the staged files only, so a commit stays fast.
+# Skip once with: git commit --no-verify
+set -e
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.js' '*.cjs')
+if [ -z "$staged" ]; then
+    exit 0
+fi
+
+# File names in this repository are snake_case without spaces, so word splitting is safe here.
+# shellcheck disable=SC2086
+npx --no-install eslint --no-warn-ignored $staged
+
+sources=$(printf '%s\n' "$staged" | grep -E '^(src|test)/.*\.ts$' || true)
+if [ -n "$sources" ]; then
+    # shellcheck disable=SC2086
+    npx --no-install prettier --check $sources
+fi

@@ -28,6 +28,9 @@ npm test                    # на хранилище в памяти
 TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate npm test   # ещё и на PostgreSQL
 ```
 
+Те же проверки запускают git-хуки из `.githooks/`: `pre-commit` — ESLint и prettier на файлах из
+индекса, `pre-push` — `typecheck`, `lint` и `test`. Хуки включаются при `npm install`.
+
 ## API
 
 Аутентификация — заглушка: id аккаунта в заголовке `X-Account-Id`. Суммы — в минорных единицах.
