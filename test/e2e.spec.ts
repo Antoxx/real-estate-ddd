@@ -204,6 +204,71 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             expect((await search('')).total).toBe(2);
         });
 
+        it('searches short-term listings by free dates', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const city = `Stay-${name}`;
+            const inCity = async (offer: object) => {
+                const { id: propertyId } = await call('post', '/properties', owner, {
+                    address: { ...ADDRESS, city },
+                    details: APARTMENT,
+                });
+                return listing(owner, propertyId, offer);
+            };
+            const [instant, onRequest] = [await inCity(shortTerm('instant')), await inCity(shortTerm('request'))];
+            await inCity({ type: 'sale', price: RUB(100) });
+            const free = async (from: string, to: string) =>
+                (await call('get', `/listings?city=${city}&available_from=${from}&available_to=${to}`)).items
+                    .map((item: { id: string }) => item.id)
+                    .sort();
+            const both = [instant, onRequest].sort();
+
+            expect(await free('2030-03-10', '2030-03-15')).toEqual(both);
+            expect((await call('get', `/listings?city=${city}`)).total).toBe(3);
+
+            const stay = await book(guest, instant, '2030-03-10', '2030-03-15');
+            expect(await free('2030-03-12', '2030-03-14')).toEqual([onRequest]);
+            expect(await free('2030-03-14', '2030-03-20')).toEqual([onRequest]);
+            // The day one stay ends is free for the next one to start.
+            expect(await free('2030-03-15', '2030-03-18')).toEqual(both);
+            expect(await free('2030-03-05', '2030-03-10')).toEqual(both);
+
+            const held = await book(guest, onRequest, '2030-03-11', '2030-03-13');
+            expect(await free('2030-03-12', '2030-03-14')).toEqual([]);
+            await call('post', `/bookings/${held.id}/reject`, owner);
+            expect(await free('2030-03-12', '2030-03-14')).toEqual([onRequest]);
+
+            await call('post', `/listings/${instant}/suspend`, owner);
+            await call('post', `/bookings/${stay.id}/cancel`, guest);
+            expect(await free('2030-03-12', '2030-03-14')).toEqual([onRequest]);
+            await call('post', `/listings/${instant}/publish`, owner);
+            expect(await free('2030-03-12', '2030-03-14')).toEqual(both);
+
+            await call('get', '/listings?available_from=2030-03-10', undefined, undefined, 400);
+            await call('get', '/listings?available_from=2030-03-15&available_to=2030-03-10', undefined, undefined, 400);
+        });
+
+        it('frees the dates of an expired request in search once the holds are swept', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const city = `Sweep-${name}`;
+            const { id: propertyId } = await call('post', '/properties', owner, {
+                address: { ...ADDRESS, city },
+                details: APARTMENT,
+            });
+            const listingId = await listing(owner, propertyId, shortTerm('request'));
+            const found = async () =>
+                (await call('get', `/listings?city=${city}&available_from=2030-08-01&available_to=2030-08-05`)).total;
+            const startedAt = clock.time;
+
+            await book(guest, listingId, '2030-08-01', '2030-08-05');
+            expect(await found()).toBe(0);
+
+            clock.time = new Date(startedAt.getTime() + 25 * 3_600_000);
+            expect(await found()).toBe(0);
+            await system.booking.expireStaleHolds();
+            expect(await found()).toBe(1);
+            clock.time = startedAt;
+        });
+
         it('hands a sold property over: owner changes, listings close, future stays are cancelled', async () => {
             const [owner, guest, buyer] = [await account('owner'), await account('guest'), await account('buyer')];
             const propertyId = await property(owner);
@@ -272,6 +337,14 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             await call('post', `/deals/${deal.id}/sign`, tenant);
             expect((await call('get', `/listings/${leaseListing}`)).status).toBe('closed');
             expect((await call('get', `/listings/${rentId}`)).status).toBe('suspended');
+            // The lease term is busy in search too: the listing would not match even if it were resumed.
+            await call('post', `/listings/${rentId}/publish`, owner);
+            const duringLease = await call(
+                'get',
+                '/listings?limit=100&available_from=2030-06-01&available_to=2030-06-05',
+            );
+            expect(duringLease.items.map((item: { id: string }) => item.id)).not.toContain(rentId);
+            await call('post', `/listings/${rentId}/suspend`, owner);
             const refused = await book(guest, rentId, '2030-05-01', '2030-05-05', 409);
             expect(refused.error.code).toBe('listing_not_bookable');
         });

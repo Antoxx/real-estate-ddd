@@ -1,6 +1,6 @@
 import type { ListingId } from '../../../../shared/kernel/ids.ts';
 import { headlinePrice } from '../../domain/offer.ts';
-import type { ListingContext } from '../ports.ts';
+import type { BusyDates, ListingContext } from '../ports.ts';
 
 /**
  * Keeps the search read model in step with the listings. Both run as reactions to the events of
@@ -31,3 +31,15 @@ export const hideFromSearch =
     (ctx: ListingContext) =>
     (id: ListingId): Promise<void> =>
         ctx.search.remove(id);
+
+/** Dates taken in the booking context stop matching a search for a stay. */
+export const markDatesBusy =
+    (ctx: ListingContext) =>
+    (dates: BusyDates): Promise<void> =>
+        ctx.search.markBusy(dates);
+
+/** Dates given back in the booking context match a search for a stay again. */
+export const markDatesFree =
+    (ctx: ListingContext) =>
+    (listingId: ListingId, ref: string): Promise<void> =>
+        ctx.search.markFree(listingId, ref);

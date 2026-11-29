@@ -10,6 +10,7 @@ async function cancel(ctx: BookingContext, booking: Booking): Promise<void> {
     booking.cancel();
     calendar.release(booking.id);
     await ctx.calendars.save(calendar);
+    await ctx.events.publish(calendar.pullEvents());
     await ctx.bookings.save(booking);
     // A refund of a paid booking belongs here once payments are real.
 }

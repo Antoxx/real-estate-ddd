@@ -1,4 +1,4 @@
-import type { Clock, EventSubscriber, Logger, UnitOfWork } from '../../shared/application/ports.ts';
+import type { Clock, EventPublisher, EventSubscriber, Logger, UnitOfWork } from '../../shared/application/ports.ts';
 import type { ListingFacade } from '../listing/index.ts';
 import { subscribeToDealEvents } from './adapters/in/events/deal_events.ts';
 import { bookingRouter } from './adapters/in/http/router.ts';
@@ -12,7 +12,7 @@ export type BookingModuleDeps = {
     calendars: CalendarRepository;
     listing: ListingFacade;
     payments: PaymentGateway;
-    events: EventSubscriber;
+    events: EventPublisher & EventSubscriber;
     clock: Clock;
     uow: UnitOfWork;
     holdTtlHour: number;
@@ -21,7 +21,7 @@ export type BookingModuleDeps = {
 
 /** Wires the context: ports, facades and events of other modules in, the router out. */
 export function createBookingModule({ logger, events, listing, ...deps }: BookingModuleDeps) {
-    const useCases = bookingUseCases({ ...deps, listings: listingCatalog(listing) });
+    const useCases = bookingUseCases({ ...deps, events, listings: listingCatalog(listing) });
     subscribeToDealEvents(events, useCases, logger);
     return {
         router: bookingRouter(useCases),

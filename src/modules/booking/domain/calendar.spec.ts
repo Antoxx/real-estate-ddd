@@ -39,4 +39,39 @@ describe('Calendar', () => {
         calendar.release('a');
         expect(calendar.isFree(dateRange('2030-01-10', '2030-01-15'), now)).toBe(true);
     });
+
+    it('records the dates it takes and gives back, an expired hold included', () => {
+        const calendar = Calendar.empty(asId('listing'));
+
+        calendar.reserve(hold('a', '2030-01-10', '2030-01-15'), now);
+        calendar.reserve(hold('b', '2030-01-12', '2030-01-14'), later);
+        calendar.release('b');
+        calendar.release('b');
+
+        expect(calendar.pullEvents()).toEqual([
+            {
+                type: 'booking.dates_taken',
+                listingId: 'listing',
+                ref: 'a',
+                range: dateRange('2030-01-10', '2030-01-15'),
+            },
+            { type: 'booking.dates_released', listingId: 'listing', ref: 'a' },
+            {
+                type: 'booking.dates_taken',
+                listingId: 'listing',
+                ref: 'b',
+                range: dateRange('2030-01-12', '2030-01-14'),
+            },
+            { type: 'booking.dates_released', listingId: 'listing', ref: 'b' },
+        ]);
+    });
+
+    it('records nothing when the dates are refused', () => {
+        const calendar = Calendar.empty(asId('listing'));
+        calendar.reserve(hold('a', '2030-01-10', '2030-01-15'), now);
+        calendar.pullEvents();
+
+        expect(() => calendar.reserve(hold('b', '2030-01-14', '2030-01-16'), now)).toThrow();
+        expect(calendar.pullEvents()).toEqual([]);
+    });
 });

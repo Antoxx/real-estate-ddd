@@ -77,6 +77,28 @@ const MIGRATIONS: Record<string, Migration> = {
             }
         },
     },
+    '003_listing_search_busy': {
+        async up(db: Kysely<unknown>) {
+            const statements = [
+                `create table listing_search_busy (
+           listing_id text not null,
+           ref text not null,
+           date_from date not null,
+           date_to date not null,
+           primary key (listing_id, ref)
+         )`,
+                'create index on listing_search_busy (listing_id, date_from, date_to)',
+                // Derived data again: every entry of every calendar that exists by now.
+                `insert into listing_search_busy
+           select c.id, e ->> 'ref', (e #>> '{range,from}')::date, (e #>> '{range,to}')::date
+           from booking_calendars c
+           cross join lateral jsonb_array_elements(c.data -> 'entries') e`,
+            ];
+            for (const statement of statements) {
+                await sql.raw(statement).execute(db);
+            }
+        },
+    },
 };
 
 /** Applies the migrations that have not been applied yet. */

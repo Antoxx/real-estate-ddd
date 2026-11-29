@@ -32,6 +32,8 @@ export const decideBooking =
             }
 
             await ctx.calendars.save(calendar);
+
+            await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);
             return booking.toSnapshot();
         });

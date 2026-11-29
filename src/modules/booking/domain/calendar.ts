@@ -2,6 +2,7 @@ import { AggregateRoot, type Snapshot } from '../../../shared/kernel/aggregate_r
 import { overlaps, type DateRange } from '../../../shared/kernel/dates.ts';
 import { conflict } from '../../../shared/kernel/errors.ts';
 import type { ListingId } from '../../../shared/kernel/ids.ts';
+import type { DatesReleased, DatesTaken } from './events.ts';
 
 /**
  * hold    - dates kept for a booking request until the owner answers or the hold expires;
@@ -53,11 +54,21 @@ export class Calendar extends AggregateRoot<ListingId> {
 
     /** Takes the dates or fails with `dates_unavailable`. Expired holds are dropped first. */
     reserve(entry: CalendarEntry, now: Date): void {
-        this.#entries = this.#liveEntries(now);
-        if (this.#entries.some((existing) => overlaps(existing.range, entry.range))) {
+        const live = this.#liveEntries(now);
+        if (live.some((existing) => overlaps(existing.range, entry.range))) {
             throw conflict('dates_unavailable', 'The dates are not available');
         }
-        this.#entries.push(entry);
+        for (const expired of this.#entries.filter((existing) => !live.includes(existing))) {
+            this.#recordReleased(expired.ref);
+        }
+        this.#entries = [...live, entry];
+        const taken: DatesTaken = {
+            type: 'booking.dates_taken',
+            listingId: this.id,
+            ref: entry.ref,
+            range: entry.range,
+        };
+        this.record(taken);
     }
 
     /** Turns the hold of a confirmed booking into a permanent entry. */
@@ -72,12 +83,21 @@ export class Calendar extends AggregateRoot<ListingId> {
 
     /** Frees the dates of a rejected, cancelled or expired booking. */
     release(ref: string): void {
+        if (!this.#entries.some((entry) => entry.ref === ref)) {
+            return;
+        }
         this.#entries = this.#entries.filter((entry) => entry.ref !== ref);
+        this.#recordReleased(ref);
     }
 
     /** The plain-data form that repositories store and use cases return. */
     toSnapshot(): CalendarSnapshot {
         return { id: this.id, version: this.version, entries: this.#entries.map((e) => ({ ...e })) };
+    }
+
+    #recordReleased(ref: string): void {
+        const released: DatesReleased = { type: 'booking.dates_released', listingId: this.id, ref };
+        this.record(released);
     }
 
     #liveEntries(now: Date): CalendarEntry[] {

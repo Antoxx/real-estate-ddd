@@ -35,6 +35,13 @@ export type Database = {
         street: string;
         building: string;
     };
+    /** Dates that are not free, one row per booking, hold or block. Part of the search read model. */
+    listing_search_busy: {
+        listing_id: string;
+        ref: string;
+        date_from: string;
+        date_to: string;
+    };
     booking_calendars: Doc;
     booking_bookings: Doc & { listing_id: string; status: string; hold_expires_at: Date | null };
     deal_deals: Doc & { listing_id: string };

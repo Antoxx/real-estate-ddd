@@ -1,5 +1,6 @@
 import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/in_memory.ts';
-import type { ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
+import { overlaps } from '../../../../../shared/kernel/dates.ts';
+import type { BusyDates, ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
 
 /** Repositories and the search read model of the context, kept in memory. */
@@ -9,6 +10,8 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): {
 } {
     const store = db.store<ListingSnapshot>();
     const cards = db.table<ListingCard>();
+    const busy = db.table<BusyDates & { id: string }>();
+    const busyId = (listingId: string, ref: string) => `${listingId}:${ref}`;
     return {
         listings: {
             save: async (listing) => store.save(listing, listing.toSnapshot()),
@@ -22,15 +25,23 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): {
         listingSearch: {
             put: async (card) => cards.put(card),
             remove: async (id) => cards.remove(id),
+            markBusy: async (dates) => busy.put({ ...dates, id: busyId(dates.listingId, dates.ref) }),
+            markFree: async (listingId, ref) => busy.remove(busyId(listingId, ref)),
             search: async (criteria) => {
                 const city = criteria.city?.toLowerCase();
+                const { stay } = criteria;
+                const isFree = (card: ListingCard) =>
+                    !stay ||
+                    (card.offerType === 'short_term_rent' &&
+                        busy.find((row) => row.listingId === card.id && overlaps(row.range, stay)).length === 0);
                 const matched = cards
                     .find(
                         (card) =>
                             (!criteria.offerType || card.offerType === criteria.offerType) &&
                             (!criteria.propertyKind || card.propertyKind === criteria.propertyKind) &&
                             (criteria.maxPrice === undefined || card.price.amount <= criteria.maxPrice) &&
-                            (!city || card.address.city.toLowerCase() === city),
+                            (!city || card.address.city.toLowerCase() === city) &&
+                            isFree(card),
                     )
                     .sort((a, b) => a.price.amount - b.price.amount || a.id.localeCompare(b.id));
                 return {

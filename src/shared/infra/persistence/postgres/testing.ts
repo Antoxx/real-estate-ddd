@@ -12,6 +12,7 @@ const TABLES = [
     'property_properties',
     'listing_listings',
     'listing_search',
+    'listing_search_busy',
     'booking_calendars',
     'booking_bookings',
     'deal_deals',

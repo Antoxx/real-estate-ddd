@@ -5,6 +5,7 @@ import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
 
 const TABLE = 'listing_listings';
 const SEARCH = 'listing_search';
+const BUSY = 'listing_search_busy';
 
 /** Repositories and the search read model of the context, kept in PostgreSQL. */
 export function postgresListingPersistence(pg: PostgresContext): {
@@ -52,8 +53,36 @@ export function postgresListingPersistence(pg: PostgresContext): {
             remove: async (id) => {
                 await pg.db.deleteFrom(SEARCH).where('id', '=', id).execute();
             },
+            markBusy: async ({ listingId, ref, range }) => {
+                const dates = { date_from: range.from, date_to: range.to };
+                await pg.db
+                    .insertInto(BUSY)
+                    .values({ listing_id: listingId, ref, ...dates })
+                    .onConflict((conflict) => conflict.columns(['listing_id', 'ref']).doUpdateSet(dates))
+                    .execute();
+            },
+            markFree: async (listingId, ref) => {
+                await pg.db.deleteFrom(BUSY).where('listing_id', '=', listingId).where('ref', '=', ref).execute();
+            },
             search: async (criteria) => {
                 let query = pg.db.selectFrom(SEARCH);
+                const { stay } = criteria;
+                if (stay) {
+                    // Half-open ranges: a stay may start on the day another one ends.
+                    query = query
+                        .where('offer_type', '=', 'short_term_rent')
+                        .where(({ not, exists, selectFrom }) =>
+                            not(
+                                exists(
+                                    selectFrom(BUSY)
+                                        .select('ref')
+                                        .whereRef('listing_id', '=', `${SEARCH}.id`)
+                                        .where('date_from', '<', stay.to)
+                                        .where('date_to', '>', stay.from),
+                                ),
+                            ),
+                        );
+                }
                 if (criteria.offerType) {
                     query = query.where('offer_type', '=', criteria.offerType);
                 }

@@ -55,6 +55,8 @@ export const requestBooking =
             );
 
             await ctx.calendars.save(calendar);
+
+            await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);
             if (booking.status === 'confirmed') {
                 await ctx.payments.charge({

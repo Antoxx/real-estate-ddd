@@ -1,6 +1,7 @@
 import type { Clock, EventPublisher, EventSubscriber, UnitOfWork } from '../../shared/application/ports.ts';
 import type { AgencyFacade } from '../agency/index.ts';
 import type { PropertyFacade } from '../property/index.ts';
+import { subscribeToBookingEvents } from './adapters/in/events/booking_events.ts';
 import { subscribeToDealEvents } from './adapters/in/events/deal_events.ts';
 import { subscribeToListingEvents } from './adapters/in/events/listing_events.ts';
 import { listingRouter } from './adapters/in/http/router.ts';
@@ -32,6 +33,7 @@ export function createListingModule(deps: ListingModuleDeps) {
     });
     subscribeToDealEvents(deps.events, useCases);
     subscribeToListingEvents(deps.events, useCases);
+    subscribeToBookingEvents(deps.events, useCases);
     const facade: ListingFacade = {
         findListing: async (id) => (await deps.listings.findById(id))?.toSnapshot() ?? null,
         listByProperty: useCases.listByProperty,

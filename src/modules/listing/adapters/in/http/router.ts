@@ -2,12 +2,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import {
     actorOf,
+    dateSchema,
     idParam,
     moneySchema,
     offerTypeSchema,
     parse,
     propertyKindSchema,
 } from '../../../../../shared/infra/http/http.ts';
+import { dateRange } from '../../../../../shared/kernel/dates.ts';
 import { asId } from '../../../../../shared/kernel/ids.ts';
 import type { ListingUseCases } from '../../../application/index.ts';
 
@@ -36,10 +38,19 @@ const searchSchema = z
         property_kind: propertyKindSchema.optional(),
         max_price: z.coerce.number().int().nonnegative().optional(),
         city: z.string().trim().min(1).optional(),
+        available_from: dateSchema.optional(),
+        available_to: dateSchema.optional(),
         limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
         offset: z.coerce.number().int().nonnegative().default(0),
     })
+    .refine((query) => !query.available_from === !query.available_to, {
+        message: 'available_from and available_to go together',
+    })
     .transform((query) => ({
+        stay:
+            query.available_from && query.available_to
+                ? dateRange(query.available_from, query.available_to)
+                : undefined,
         offerType: query.offer_type,
         propertyKind: query.property_kind,
         maxPrice: query.max_price,

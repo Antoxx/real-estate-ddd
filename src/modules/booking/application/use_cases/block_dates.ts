@@ -21,5 +21,6 @@ export const blockPropertyForLease =
                     ctx.clock.now(),
                 );
                 await ctx.calendars.save(calendar);
+                await ctx.events.publish(calendar.pullEvents());
             }
         });

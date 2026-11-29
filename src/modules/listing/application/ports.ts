@@ -1,5 +1,5 @@
 import type { Clock, EventPublisher, UnitOfWork } from '../../../shared/application/ports.ts';
-import type { LocalDate } from '../../../shared/kernel/dates.ts';
+import type { DateRange, LocalDate } from '../../../shared/kernel/dates.ts';
 import type { AccountId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { OfferType, PropertyKind } from '../../../shared/kernel/published_language.ts';
@@ -33,6 +33,8 @@ export type ListingSearchCriteria = {
     maxPrice?: number;
     /** Matched as a whole, ignoring case. */
     city?: string;
+    /** Only short-term listings with every night of the stay free. */
+    stay?: DateRange;
     limit: number;
     offset: number;
 };
@@ -43,11 +45,24 @@ export type ListingSearchResult = {
     total: number;
 };
 
-/** The search read model. It holds published listings only, cheapest first. */
+/** Dates of a listing that are not free, under the reference of whatever took them. */
+export type BusyDates = {
+    listingId: ListingId;
+    ref: string;
+    range: DateRange;
+};
+
+/**
+ * The search read model. It holds published listings only, cheapest first, and the busy dates
+ * of every listing, published or not: a suspended listing keeps its stays.
+ */
 export type ListingSearchIndex = {
     put(card: ListingCard): Promise<void>;
     /** A listing that is not in the index is not an error. */
     remove(id: ListingId): Promise<void>;
+    markBusy(dates: BusyDates): Promise<void>;
+    /** Dates that were not marked busy are not an error. */
+    markFree(listingId: ListingId, ref: string): Promise<void>;
     search(criteria: ListingSearchCriteria): Promise<ListingSearchResult>;
 };
 

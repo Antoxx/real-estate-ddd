@@ -67,8 +67,9 @@ test/                     сквозные сценарии по HTTP
 5. Циклов между файлами нет. Роутер берёт тип use cases из `application/index.ts`, не из `module.ts`.
 
 Граф модулей: `agency → property`; `listing → property, agency`; `booking → listing`;
-`deal → listing`. На события `deal` подписаны `listing`, `booking` и `property`: это зависимость от
-`deal/events.ts`, а не от модуля. Новая зависимость не должна создавать цикл.
+`deal → listing`. На события `deal` подписаны `listing`, `booking` и `property`, на события
+`booking` — `listing`: это зависимость от `<module>/events.ts`, а не от модуля. Новая зависимость
+не должна создавать цикл.
 
 ## Соглашения
 

@@ -21,14 +21,14 @@
 | `identity` | Аккаунты | `Account` | — |
 | `property` | Объект недвижимости и его владелец | `Property` | события `deal` |
 | `agency` | Агентства, риелторы, поручения владельцев | `Agency`, `Mandate` | `property` |
-| `listing` | Предложение: продажа, длительная или посуточная аренда; поиск | `Listing` | `property`, `agency`, события `deal` |
+| `listing` | Предложение: продажа, длительная или посуточная аренда; поиск | `Listing` | `property`, `agency`, события `deal` и `booking` |
 | `booking` | Посуточная аренда: занятые даты и брони | `Calendar`, `Booking` | `listing`, события `deal` |
 | `deal` | Покупка и длительная аренда от заявки до закрытия | `Deal` | `listing` |
 
 Граф зависимостей ацикличен. Порядок сборки модулей в composition root повторяет его.
 
-«События `deal`» — зависимость от контракта, а не от модуля: подписчик импортирует типы событий из
-`deal/events.ts` и ничего больше. Поэтому `listing` реагирует на сделки, хотя `deal` сам зависит от
+«События `deal`» и «события `booking`» — зависимость от контракта, а не от модуля: подписчик импортирует типы событий из
+`<module>/events.ts` и ничего больше. Поэтому `listing` реагирует на сделки, хотя `deal` сам зависит от
 `listing`, и цикла нет.
 
 ## Структура модуля
@@ -337,6 +337,10 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 
 На подписание покупки и закрытие аренды никто не реагирует.
 
+Кроме них `Listing` объявляет `listing.published`, `listing.suspended` и `listing.closed`, а
+`Calendar` — `booking.dates_taken` и `booking.dates_released`. На эти события подписан `listing`: по
+ним он ведёт read-модель поиска.
+
 ## Read-модель поиска
 
 `GET /listings` не загружает агрегаты. Он читает `ListingCard` — строку, собранную под список
@@ -354,8 +358,13 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 - **Производные данные.** Модель можно удалить и собрать заново из объявлений и объектов; миграция
   `002_listing_search` так её и наполняет.
 
-Запрос принимает `offer_type`, `property_kind`, `max_price`, `city`, `limit` (до 100) и `offset`,
-отдаёт `{ items, total }`, дешёвые первыми.
+- **Свободные даты.** Вторая часть модели — занятые даты каждого объявления. `Calendar` модуля
+  `booking` записывает `booking.dates_taken` и `booking.dates_released`, `listing` подписан на них.
+  Занятые даты хранятся и у неопубликованных объявлений: приостановленное сохраняет свои брони.
+
+Запрос принимает `offer_type`, `property_kind`, `max_price`, `city`, `available_from` с
+`available_to`, `limit` (до 100) и `offset`, отдаёт `{ items, total }`, дешёвые первыми. С датами
+возвращаются только посуточные объявления, свободные на все ночи диапазона.
 
 Подробный разбор — зачем модель, путь запроса, хранение, миграция, ограничения и как её менять — в
 [docs/search-read-model.md](./docs/search-read-model.md).
@@ -423,8 +432,7 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 - Аутентификация — заглушка: заголовок `X-Account-Id`. Меняется один middleware.
 - Платежи — `FakePaymentGateway`. Списание идёт внутри транзакции, возвратов при отмене нет.
 - Кроме поиска объявлений, use cases возвращают снимки агрегатов как DTO.
-- Поиск не знает о свободных датах: занятость лежит в `Calendar` модуля `booking`, и в read-модель
-  она не попадает.
+- Просроченное удержание занимает даты в поиске, пока его не уберёт таймер (`HOLD_SWEEP_SEC`).
 - Команды пересборки read-модели нет: её наполняет миграция, дальше — события.
 - Контрактный тест написан только для `CalendarRepository`.
 
@@ -432,5 +440,4 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 
 - Outbox и асинхронные подписчики для реакций, которым не нужна общая транзакция: уведомления,
   внешние системы.
-- Свободные даты в поиске: события `booking` о занятых и освобождённых датах и проекция в `listing`.
 - Настоящая аутентификация и платёжный провайдер за существующими портами.

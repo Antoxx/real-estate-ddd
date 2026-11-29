@@ -1,4 +1,4 @@
-import type { Clock, UnitOfWork } from '../../../shared/application/ports.ts';
+import type { Clock, EventPublisher, UnitOfWork } from '../../../shared/application/ports.ts';
 import type { AccountId, BookingId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { BookingMode } from '../domain/booking_policy.ts';
@@ -45,6 +45,7 @@ export type BookingContext = {
     calendars: CalendarRepository;
     listings: ListingCatalog;
     payments: PaymentGateway;
+    events: EventPublisher;
     clock: Clock;
     uow: UnitOfWork;
     holdTtlHour: number;
