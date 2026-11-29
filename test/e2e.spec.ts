@@ -1,0 +1,233 @@
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/main/composition_root.ts';
+import { inMemoryPersistence, postgresPersistence, type Persistence } from '../src/main/persistence.ts';
+import { connectTestDatabase, TEST_DATABASE_URL } from '../src/shared/infra/persistence/postgres/testing.ts';
+
+const RUB = (amount: number) => ({ amount, currency: 'RUB' });
+const APARTMENT = { kind: 'apartment', areaM2: 54, rooms: 2, floor: 3, totalFloors: 9 };
+const ADDRESS = { country: 'RU', city: 'Moscow', street: 'Tverskaya', building: '1' };
+const shortTerm = (bookingMode: 'instant' | 'request') => ({
+    type: 'short_term_rent',
+    nightlyRate: RUB(500_000),
+    minNights: 2,
+    bookingMode,
+});
+
+/** The whole application behind HTTP, once per persistence adapter. */
+function scenarios(name: string, createPersistence: () => Promise<Persistence>, isEnabled = true) {
+    describe.skipIf(!isEnabled)(`application over ${name}`, () => {
+        const clock = { time: new Date('2030-01-01T00:00:00Z'), now: () => clock.time };
+        let persistence: Persistence;
+        let system: ReturnType<typeof buildApp>;
+        let emails = 0;
+
+        beforeAll(async () => {
+            persistence = await createPersistence();
+            system = buildApp({ persistence, holdTtlHour: 24, clock });
+        });
+        afterAll(() => persistence.close());
+
+        const call = async (
+            method: 'get' | 'post',
+            path: string,
+            as?: string,
+            body?: unknown,
+            expected = method === 'post' && !/\/[^/]+\/[^/]+\/[a-z]+$/.test(path) ? 201 : 200,
+        ) => {
+            const pending = request(system.app)[method](path);
+            if (as) {
+                pending.set('X-Account-Id', as);
+            }
+            const response = await pending.send(body as object);
+            expect(response.status, JSON.stringify(response.body)).toBe(expected);
+            return response.body;
+        };
+        const account = async (accountName: string): Promise<string> =>
+            (
+                await call('post', '/accounts', undefined, {
+                    name: accountName,
+                    email: `u${emails++}@${name}.test`,
+                })
+            ).id;
+        const property = async (owner: string, details: object = APARTMENT): Promise<string> =>
+            (await call('post', '/properties', owner, { address: ADDRESS, details })).id;
+        const listing = async (as: string, propertyId: string, offer: object): Promise<string> => {
+            const { id } = await call('post', '/listings', as, { propertyId, offer });
+            await call('post', `/listings/${id}/publish`, as);
+            return id;
+        };
+        const book = (as: string, listingId: string, from: string, to: string, expected = 201) =>
+            call('post', '/bookings', as, { listingId, from, to }, expected);
+
+        it('requires a known account', async () => {
+            await call('post', '/properties', undefined, { address: ADDRESS, details: APARTMENT }, 401);
+            await call('post', '/properties', 'nobody', { address: ADDRESS, details: APARTMENT }, 401);
+        });
+
+        it('holds requested dates until the owner confirms, and charges the guest then', async () => {
+            const [owner, guest, rival] = [await account('owner'), await account('guest'), await account('rival')];
+            const listingId = await listing(owner, await property(owner), shortTerm('request'));
+
+            const booking = await book(guest, listingId, '2030-01-10', '2030-01-15');
+            expect(booking).toMatchObject({ status: 'requested', total: RUB(2_500_000) });
+
+            const refused = await book(rival, listingId, '2030-01-12', '2030-01-14', 409);
+            expect(refused.error.code).toBe('dates_unavailable');
+            await call('post', `/bookings/${booking.id}/confirm`, guest, undefined, 403);
+
+            const confirmed = await call('post', `/bookings/${booking.id}/confirm`, owner);
+            expect(confirmed.status).toBe('confirmed');
+            expect(system.payments.charges).toContainEqual({
+                payerId: guest,
+                amount: RUB(2_500_000),
+                reference: booking.id,
+            });
+        });
+
+        it('frees the dates of a request the owner did not answer in time', async () => {
+            const [owner, guest, rival] = [await account('owner'), await account('guest'), await account('rival')];
+            const listingId = await listing(owner, await property(owner), shortTerm('request'));
+            const booking = await book(guest, listingId, '2030-02-10', '2030-02-15');
+
+            clock.time = new Date('2030-01-02T01:00:00Z');
+            try {
+                expect(await system.booking.expireStaleHolds()).toBe(1);
+                expect((await call('get', `/bookings/${booking.id}`, guest)).status).toBe('expired');
+                await book(rival, listingId, '2030-02-10', '2030-02-15');
+            } finally {
+                clock.time = new Date('2030-01-01T00:00:00Z');
+            }
+        });
+
+        it('confirms an instant booking at once and enforces the minimal stay', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const listingId = await listing(owner, await property(owner), shortTerm('instant'));
+            expect((await book(guest, listingId, '2030-03-01', '2030-03-04')).status).toBe('confirmed');
+            const tooShort = await book(guest, listingId, '2030-03-10', '2030-03-11', 400);
+            expect(tooShort.error.code).toBe('stay_too_short');
+        });
+
+        it('does not offer land by the night, nor two sale listings for one property', async () => {
+            const owner = await account('owner');
+            const land = await property(owner, { kind: 'land', areaM2: 600, purpose: 'residential' });
+            const refused = await call(
+                'post',
+                '/listings',
+                owner,
+                { propertyId: land, offer: shortTerm('instant') },
+                400,
+            );
+            expect(refused.error.code).toBe('offer_not_allowed');
+
+            const sale = { type: 'sale', price: RUB(900_000_000) };
+            await call('post', '/listings', owner, { propertyId: land, offer: sale });
+            const duplicate = await call('post', '/listings', owner, { propertyId: land, offer: sale }, 409);
+            expect(duplicate.error.code).toBe('duplicate_listing');
+        });
+
+        it('lets an agent list a property only while a mandate covers the offer', async () => {
+            const [owner, director, agent] = [
+                await account('owner'),
+                await account('director'),
+                await account('agent'),
+            ];
+            const propertyId = await property(owner);
+            const agency = await call('post', '/agencies', director, { name: 'Best Homes' });
+            await call('post', `/agencies/${agency.id}/agents`, director, { agentId: agent });
+            const sale = { type: 'sale', price: RUB(1_200_000_000) };
+
+            await call('post', '/listings', agent, { propertyId, offer: sale }, 403);
+            const mandate = await call('post', '/mandates', owner, {
+                propertyId,
+                agencyId: agency.id,
+                offerTypes: ['sale'],
+                validUntil: '2030-12-31',
+            });
+            await call('post', '/listings', agent, { propertyId, offer: shortTerm('instant') }, 403);
+            const { id } = await call('post', '/listings', agent, { propertyId, offer: sale });
+
+            await call('post', `/mandates/${mandate.id}/revoke`, owner);
+            await call('post', `/listings/${id}/publish`, agent, undefined, 403);
+            await call('post', `/listings/${id}/publish`, owner);
+
+            const found = await call('get', '/listings?offer_type=sale&max_price=1200000000');
+            expect(found.map((item: { id: string }) => item.id)).toContain(id);
+        });
+
+        it('hands a sold property over: owner changes, listings close, future stays are cancelled', async () => {
+            const [owner, guest, buyer] = [await account('owner'), await account('guest'), await account('buyer')];
+            const propertyId = await property(owner);
+            const saleId = await listing(owner, propertyId, { type: 'sale', price: RUB(1_500_000_000) });
+            const rentId = await listing(owner, propertyId, shortTerm('instant'));
+            const stay = await book(guest, rentId, '2030-06-01', '2030-06-05');
+
+            await call('post', '/deals', owner, { listingId: saleId }, 409);
+            const deal = await call('post', '/deals', buyer, { listingId: saleId });
+            await call('post', `/deals/${deal.id}/sign`, buyer, undefined, 409);
+            await call('post', `/deals/${deal.id}/agree`, buyer, undefined, 403);
+            await call('post', `/deals/${deal.id}/agree`, owner);
+            await call('post', `/deals/${deal.id}/sign`, buyer);
+            expect((await call('post', `/deals/${deal.id}/close`, owner)).status).toBe('closed');
+
+            expect((await call('get', `/properties/${propertyId}`)).ownerId).toBe(buyer);
+            expect((await call('get', `/listings/${saleId}`)).status).toBe('closed');
+            expect((await call('get', `/listings/${rentId}`)).status).toBe('closed');
+            expect((await call('get', `/bookings/${stay.id}`, guest)).status).toBe('cancelled');
+            expect(system.payments.charges).toContainEqual({
+                payerId: buyer,
+                amount: RUB(1_500_000_000),
+                reference: deal.id,
+            });
+            await call('post', '/listings', owner, { propertyId, offer: shortTerm('instant') }, 403);
+        });
+
+        it('does not let a lease be signed over a guest stay, and takes the property off short-term rent after', async () => {
+            const [owner, guest, tenant] = [await account('owner'), await account('guest'), await account('tenant')];
+            const propertyId = await property(owner);
+            const leaseListing = await listing(owner, propertyId, {
+                type: 'long_term_rent',
+                monthlyRent: RUB(8_000_000),
+                deposit: RUB(8_000_000),
+                minTermMonths: 6,
+            });
+            const rentId = await listing(owner, propertyId, shortTerm('instant'));
+            const stay = await book(guest, rentId, '2030-04-10', '2030-04-14');
+
+            const tooShort = await call(
+                'post',
+                '/deals',
+                tenant,
+                { listingId: leaseListing, lease: { startDate: '2030-04-01', months: 3 } },
+                400,
+            );
+            expect(tooShort.error.code).toBe('lease_too_short');
+            const deal = await call('post', '/deals', tenant, {
+                listingId: leaseListing,
+                lease: { startDate: '2030-04-01', months: 12 },
+            });
+            await call('post', `/deals/${deal.id}/agree`, owner);
+
+            const blocked = await call('post', `/deals/${deal.id}/sign`, tenant, undefined, 409);
+            expect(blocked.error.code).toBe('dates_unavailable');
+
+            await call('post', `/bookings/${stay.id}/cancel`, guest);
+            await call('post', `/deals/${deal.id}/sign`, tenant);
+            expect((await call('get', `/listings/${leaseListing}`)).status).toBe('closed');
+            expect((await call('get', `/listings/${rentId}`)).status).toBe('suspended');
+            const refused = await book(guest, rentId, '2030-05-01', '2030-05-05', 409);
+            expect(refused.error.code).toBe('listing_not_bookable');
+        });
+    });
+}
+
+scenarios('memory', async () => inMemoryPersistence());
+
+scenarios(
+    'postgres',
+    async () => {
+        await (await connectTestDatabase()).close();
+        return postgresPersistence(TEST_DATABASE_URL!);
+    },
+    !!TEST_DATABASE_URL,
+);

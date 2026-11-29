@@ -1,0 +1,73 @@
+import express, { type Express } from 'express';
+import { createAgencyModule } from '../modules/agency/index.ts';
+import { createBookingModule } from '../modules/booking/index.ts';
+import { createDealModule } from '../modules/deal/index.ts';
+import { createIdentityModule } from '../modules/identity/index.ts';
+import { createListingModule } from '../modules/listing/index.ts';
+import { createPropertyModule } from '../modules/property/index.ts';
+import type { Clock } from '../shared/application/ports.ts';
+import { FakePaymentGateway } from '../shared/infra/fake_payment_gateway.ts';
+import { actorMiddleware, errorHandler } from '../shared/infra/http/http.ts';
+import { systemClock } from '../shared/infra/system_clock.ts';
+import type { Persistence } from './persistence.ts';
+
+export type AppOptions = {
+    persistence: Persistence;
+    holdTtlHour: number;
+    clock?: Clock;
+};
+
+/**
+ * The composition root: the only place where adapters meet ports and modules meet each other.
+ * The order of the modules is the dependency graph: each one receives the facades it needs.
+ */
+export function buildApp(options: AppOptions) {
+    const { persistence, holdTtlHour } = options;
+    const { uow } = persistence;
+    const clock = options.clock ?? systemClock;
+    const payments = new FakePaymentGateway();
+
+    const identity = createIdentityModule({ accounts: persistence.accounts });
+    const property = createPropertyModule({ properties: persistence.properties });
+    const agency = createAgencyModule({
+        agencies: persistence.agencies,
+        mandates: persistence.mandates,
+        property: property.facade,
+        clock,
+    });
+    const listing = createListingModule({
+        listings: persistence.listings,
+        property: property.facade,
+        agency: agency.facade,
+        clock,
+        uow,
+    });
+    const booking = createBookingModule({
+        bookings: persistence.bookings,
+        calendars: persistence.calendars,
+        listing: listing.facade,
+        payments,
+        clock,
+        uow,
+        holdTtlHour,
+    });
+    const deal = createDealModule({
+        deals: persistence.deals,
+        listing: listing.facade,
+        booking: booking.facade,
+        property: property.facade,
+        payments,
+        clock,
+        uow,
+    });
+
+    const app: Express = express();
+    app.use(express.json());
+    app.use(actorMiddleware(identity.facade));
+    for (const module of [identity, property, agency, listing, booking, deal]) {
+        app.use(module.router);
+    }
+    app.use(errorHandler);
+
+    return { app, payments, booking };
+}

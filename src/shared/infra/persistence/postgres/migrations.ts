@@ -1,0 +1,53 @@
+import { sql, type Kysely } from 'kysely';
+import { Migrator, type Migration } from 'kysely/migration';
+import type { Database } from './database.ts';
+
+const doc = (name: string, columns = '') => `
+  create table ${name} (
+    id text primary key,
+    version integer not null,
+    data jsonb not null
+    ${columns}
+  )`;
+
+const MIGRATIONS: Record<string, Migration> = {
+    '001_init': {
+        async up(db: Kysely<unknown>) {
+            const statements = [
+                doc('identity_accounts', ', email text not null unique'),
+                doc('agency_agencies'),
+                doc('agency_mandates', ', property_id text not null'),
+                'create index on agency_mandates (property_id)',
+                doc('property_properties'),
+                doc(
+                    'listing_listings',
+                    `, property_id text not null, property_kind text not null, offer_type text not null,
+             status text not null, price_amount bigint not null`,
+                ),
+                // Safety net for the rule "one active listing of each offer type per property".
+                `create unique index listing_one_active_per_offer
+           on listing_listings (property_id, offer_type) where status <> 'closed'`,
+                doc('booking_calendars'),
+                doc(
+                    'booking_bookings',
+                    ', listing_id text not null, status text not null, hold_expires_at timestamptz',
+                ),
+                'create index on booking_bookings (listing_id)',
+                doc('deal_deals', ', listing_id text not null'),
+                'create index on deal_deals (listing_id)',
+            ];
+            for (const statement of statements) {
+                await sql.raw(statement).execute(db);
+            }
+        },
+    },
+};
+
+/** Applies the migrations that have not been applied yet. */
+export async function migrateToLatest(db: Kysely<Database>): Promise<void> {
+    const migrator = new Migrator({ db, provider: { getMigrations: async () => MIGRATIONS } });
+    const { error } = await migrator.migrateToLatest();
+    if (error) {
+        throw error;
+    }
+}

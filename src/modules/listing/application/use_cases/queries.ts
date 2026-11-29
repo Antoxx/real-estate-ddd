@@ -1,0 +1,37 @@
+import { notFound } from '../../../../shared/kernel/errors.ts';
+import type { AccountId, ListingId, PropertyId } from '../../../../shared/kernel/ids.ts';
+import type { ListingSnapshot } from '../../domain/listing.ts';
+import { canManage } from '../access.ts';
+import type { ListingContext, ListingSearchCriteria } from '../ports.ts';
+
+/** Returns a listing in any status or `not_found`. */
+export const getListing =
+    (ctx: ListingContext) =>
+    async (id: ListingId): Promise<ListingSnapshot> => {
+        const listing = await ctx.listings.findById(id);
+        if (!listing) {
+            throw notFound('Listing', id);
+        }
+        return listing.toSnapshot();
+    };
+
+/** Published listings that match the criteria. */
+export const searchListings =
+    (ctx: ListingContext) =>
+    async (criteria: ListingSearchCriteria): Promise<ListingSnapshot[]> =>
+        (await ctx.listings.search(criteria)).map((listing) => listing.toSnapshot());
+
+/** Every listing of a property, closed ones included. */
+export const listByProperty =
+    (ctx: ListingContext) =>
+    async (propertyId: PropertyId): Promise<ListingSnapshot[]> =>
+        (await ctx.listings.findByProperty(propertyId)).map((listing) => listing.toSnapshot());
+
+/** Whether the account is the owner of the listed property or an agent with a mandate for it. */
+export const canManageListing =
+    (ctx: ListingContext) =>
+    async (id: ListingId, accountId: AccountId): Promise<boolean> => {
+        const listing = await ctx.listings.findById(id);
+        const property = listing && (await ctx.properties.find(listing.propertyId));
+        return !!property && canManage(ctx, accountId, property, listing.offer.type);
+    };

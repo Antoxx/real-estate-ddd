@@ -1,2 +1,46 @@
 # real-estate-ddd
-DDD architecture for Real Estate app 
+
+Прототип платформы недвижимости на Node.js: модульный монолит, DDD, гексагональная архитектура,
+без фреймворка. Устройство описано в [ARCHITECTURE.md](./ARCHITECTURE.md).
+
+## Запуск
+
+```bash
+npm install
+npm run dev                 # хранилище в памяти, порт 3000
+```
+
+С PostgreSQL:
+
+```bash
+docker compose up -d
+export PERSISTENCE=postgres DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate
+npm run migrate
+npm run dev
+```
+
+## Проверки
+
+```bash
+npm run typecheck
+npm run lint                # ESLint и правила архитектуры (dependency-cruiser)
+npm test                    # на хранилище в памяти
+TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate npm test   # ещё и на PostgreSQL
+```
+
+## API
+
+Аутентификация — заглушка: id аккаунта в заголовке `X-Account-Id`. Суммы — в минорных единицах.
+
+| Метод и путь | Действие |
+|---|---|
+| `POST /accounts`, `GET /accounts/:id` | Аккаунт |
+| `POST /properties`, `GET /properties/:id` | Объект недвижимости |
+| `POST /agencies`, `POST /agencies/:id/agents` | Агентство и риелторы |
+| `POST /mandates`, `POST /mandates/:id/revoke` | Поручение владельца агентству |
+| `POST /listings`, `GET /listings`, `GET /listings/:id` | Объявление, поиск |
+| `POST /listings/:id/{publish,suspend,close}` | Статус объявления |
+| `POST /bookings`, `GET /bookings/:id` | Посуточная бронь |
+| `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена |
+| `POST /deals`, `GET /deals/:id` | Заявка на покупку или аренду |
+| `POST /deals/:id/{agree,sign,close,withdraw}` | Ход сделки |
