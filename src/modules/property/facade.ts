@@ -9,5 +9,4 @@ export type PropertyView = {
 
 export type PropertyFacade = {
     findProperty(id: PropertyId): Promise<PropertyView | null>;
-    transferOwnership(id: PropertyId, newOwnerId: AccountId): Promise<void>;
 };

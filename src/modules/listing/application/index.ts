@@ -1,6 +1,7 @@
 import type { ListingContext } from './ports.ts';
 import { changeListingStatus } from './use_cases/change_listing_status.ts';
 import { createListing } from './use_cases/create_listing.ts';
+import { closeListingsOfSoldProperty, withdrawLeasedProperty } from './use_cases/react_to_deal.ts';
 import { canManageListing, getListing, listByProperty, searchListings } from './use_cases/queries.ts';
 
 /** Binds every use case of the context to its ports. */
@@ -11,5 +12,7 @@ export const listingUseCases = (ctx: ListingContext) => ({
     searchListings: searchListings(ctx),
     listByProperty: listByProperty(ctx),
     canManageListing: canManageListing(ctx),
+    withdrawLeasedProperty: withdrawLeasedProperty(ctx),
+    closeListingsOfSoldProperty: closeListingsOfSoldProperty(ctx),
 });
 export type ListingUseCases = ReturnType<typeof listingUseCases>;

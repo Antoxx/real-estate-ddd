@@ -6,6 +6,7 @@ import { createIdentityModule } from '../modules/identity/index.ts';
 import { createListingModule } from '../modules/listing/index.ts';
 import { createPropertyModule } from '../modules/property/index.ts';
 import type { Clock, Logger } from '../shared/application/ports.ts';
+import { createInProcessEventBus } from '../shared/infra/events/in_process_event_bus.ts';
 import { FakePaymentGateway } from '../shared/infra/fake_payment_gateway.ts';
 import { actorMiddleware, errorHandler, requestLogMiddleware } from '../shared/infra/http/http.ts';
 import { systemClock } from '../shared/infra/system_clock.ts';
@@ -21,15 +22,18 @@ export type AppOptions = {
 /**
  * The composition root: the only place where adapters meet ports and modules meet each other.
  * The order of the modules is the dependency graph: each one receives the facades it needs.
+ * Reactions across modules go through the event bus, so the cause does not know who reacts.
  */
 export function buildApp(options: AppOptions) {
     const { persistence, holdTtlHour, logger } = options;
     const { uow } = persistence;
     const clock = options.clock ?? systemClock;
     const payments = new FakePaymentGateway();
+    // One bus for the whole process: a module publishes its events here, others subscribe.
+    const events = createInProcessEventBus();
 
     const identity = createIdentityModule({ accounts: persistence.accounts });
-    const property = createPropertyModule({ properties: persistence.properties });
+    const property = createPropertyModule({ properties: persistence.properties, events });
     const agency = createAgencyModule({
         agencies: persistence.agencies,
         mandates: persistence.mandates,
@@ -40,6 +44,7 @@ export function buildApp(options: AppOptions) {
         listings: persistence.listings,
         property: property.facade,
         agency: agency.facade,
+        events,
         clock,
         uow,
     });
@@ -48,6 +53,7 @@ export function buildApp(options: AppOptions) {
         calendars: persistence.calendars,
         listing: listing.facade,
         payments,
+        events,
         clock,
         uow,
         holdTtlHour,
@@ -56,9 +62,8 @@ export function buildApp(options: AppOptions) {
     const deal = createDealModule({
         deals: persistence.deals,
         listing: listing.facade,
-        booking: booking.facade,
-        property: property.facade,
         payments,
+        events,
         clock,
         uow,
     });

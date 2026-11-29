@@ -221,6 +221,10 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
 
             const blocked = await call('post', `/deals/${deal.id}/sign`, tenant, undefined, 409);
             expect(blocked.error.code).toBe('dates_unavailable');
+            // The refusal came from a subscriber, after others had reacted: everything is rolled back.
+            expect((await call('get', `/deals/${deal.id}`, tenant)).status).toBe('terms_agreed');
+            expect((await call('get', `/listings/${leaseListing}`)).status).toBe('published');
+            expect((await call('get', `/listings/${rentId}`)).status).toBe('published');
 
             await call('post', `/bookings/${stay.id}/cancel`, guest);
             await call('post', `/deals/${deal.id}/sign`, tenant);

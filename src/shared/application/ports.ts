@@ -1,3 +1,4 @@
+import type { DomainEvent } from '../kernel/domain_event.ts';
 import type { AccountId } from '../kernel/ids.ts';
 
 /** Who performs a use case. Comes from the inbound adapter. */
@@ -15,6 +16,19 @@ export type Clock = {
  */
 export type UnitOfWork = {
     run<T>(work: () => Promise<T>): Promise<T>;
+};
+
+/**
+ * Where a use case announces what its aggregate recorded. Subscribers run before `publish`
+ * returns and inside the caller's unit of work: if one of them fails, the whole operation fails.
+ */
+export type EventPublisher = {
+    publish(events: readonly DomainEvent[]): Promise<void>;
+};
+
+/** Where a driving adapter of a module signs up for the events of another module. */
+export type EventSubscriber = {
+    subscribe<E extends DomainEvent>(type: E['type'], handler: (event: E) => Promise<void>): void;
 };
 
 /** The closed dictionary of log fields. A new field is added here first, not at the call site. */

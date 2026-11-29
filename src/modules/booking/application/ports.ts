@@ -1,5 +1,5 @@
 import type { Clock, UnitOfWork } from '../../../shared/application/ports.ts';
-import type { AccountId, BookingId, ListingId } from '../../../shared/kernel/ids.ts';
+import type { AccountId, BookingId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { BookingMode } from '../domain/booking_policy.ts';
 import type { Booking } from '../domain/booking.ts';
@@ -31,6 +31,8 @@ export type BookableListing = {
 export type ListingCatalog = {
     /** Null unless the listing is a published short-term offer. */
     findBookable(listingId: ListingId): Promise<BookableListing | null>;
+    /** Every short-term listing of a property, whatever its status. */
+    listShortTermByProperty(propertyId: PropertyId): Promise<{ id: ListingId; isClosed: boolean }[]>;
     canManage(listingId: ListingId, accountId: AccountId): Promise<boolean>;
 };
 

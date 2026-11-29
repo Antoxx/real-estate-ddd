@@ -4,19 +4,22 @@ import { inMemoryDealPersistence, postgresDealPersistence } from '../modules/dea
 import { inMemoryIdentityPersistence, postgresIdentityPersistence } from '../modules/identity/index.ts';
 import { inMemoryListingPersistence, postgresListingPersistence } from '../modules/listing/index.ts';
 import { inMemoryPropertyPersistence, postgresPropertyPersistence } from '../modules/property/index.ts';
-import { inMemoryUnitOfWork } from '../shared/infra/persistence/in_memory.ts';
+import type { UnitOfWork } from '../shared/application/ports.ts';
+import { InMemoryDatabase } from '../shared/infra/persistence/in_memory.ts';
 import { PostgresContext } from '../shared/infra/persistence/postgres/database.ts';
 
 /** The one place that knows which database the application runs on. */
 export function inMemoryPersistence() {
+    const db = new InMemoryDatabase();
+    const uow: UnitOfWork = db;
     return {
-        ...inMemoryIdentityPersistence(),
-        ...inMemoryPropertyPersistence(),
-        ...inMemoryAgencyPersistence(),
-        ...inMemoryListingPersistence(),
-        ...inMemoryBookingPersistence(),
-        ...inMemoryDealPersistence(),
-        uow: inMemoryUnitOfWork,
+        ...inMemoryIdentityPersistence(db),
+        ...inMemoryPropertyPersistence(db),
+        ...inMemoryAgencyPersistence(db),
+        ...inMemoryListingPersistence(db),
+        ...inMemoryBookingPersistence(db),
+        ...inMemoryDealPersistence(db),
+        uow,
         close: async () => {},
     };
 }

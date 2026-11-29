@@ -41,13 +41,20 @@ module.exports = {
         },
         {
             name: 'modules-talk-through-index',
-            comment: 'Another module is reachable only through its index.ts.',
+            comment: 'Another module is reachable only through its index.ts or its events.ts contract.',
             severity: 'error',
             from: { path: '^src/modules/([^/]+)/' },
             to: {
                 path: '^src/modules/',
-                pathNot: ['^src/modules/$1/', '^src/modules/[^/]+/index\\.ts$'],
+                pathNot: ['^src/modules/$1/', '^src/modules/[^/]+/(index|events)\\.ts$'],
             },
+        },
+        {
+            name: 'events-contract-is-pure',
+            comment: 'events.ts only re-exports event types of its own domain, so depending on it is free.',
+            severity: 'error',
+            from: { path: '^src/modules/([^/]+)/events\\.ts$' },
+            to: { pathNot: '^src/modules/$1/domain/' },
         },
         {
             name: 'main-uses-module-index',

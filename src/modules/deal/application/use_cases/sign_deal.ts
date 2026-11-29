@@ -8,9 +8,9 @@ import { assertParty, loadDealFor } from './load.ts';
 /**
  * The applicant signs. From here the listing is taken: no other deal for it can be signed.
  *
- * A signed lease also takes the property out of short-term rent for its term: the dates are
- * blocked in the calendar and the short-term listing is suspended. If a guest already holds
- * dates inside the term, the block fails and the lease cannot be signed.
+ * What a signed deal means for listings and for the short-term calendar is decided by those
+ * contexts: they subscribe to `deal.signed`. A subscriber that fails, for example because a
+ * guest already holds dates inside the lease term, fails the signing with its own error.
  */
 export const signDeal =
     (ctx: DealContext) =>
@@ -25,24 +25,7 @@ export const signDeal =
             }
             deal.sign();
 
-            const leaseRange = deal.leaseRange;
-            if (leaseRange) {
-                const listings = await ctx.listings.listByProperty(deal.propertyId);
-                const shortTerm = listings.filter(
-                    (listing) => listing.offer.type === 'short_term_rent' && listing.status !== 'closed',
-                );
-                // Everything that can fail goes first: the in-memory adapter has no rollback.
-                for (const listing of shortTerm) {
-                    await ctx.calendar.blockDates(listing.id, leaseRange, deal.id);
-                }
-                for (const listing of shortTerm) {
-                    if (listing.status === 'published') {
-                        await ctx.listings.suspend(listing.id);
-                    }
-                }
-                await ctx.listings.close(deal.listingId);
-            }
-
             await ctx.deals.save(deal);
+            await ctx.events.publish(deal.pullEvents());
             return deal.toSnapshot();
         });

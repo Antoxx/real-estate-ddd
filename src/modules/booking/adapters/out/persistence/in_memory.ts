@@ -1,15 +1,15 @@
-import { InMemoryStore } from '../../../../../shared/infra/persistence/in_memory.ts';
+import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/in_memory.ts';
 import type { BookingRepository, CalendarRepository } from '../../../application/ports.ts';
 import { Booking, type BookingSnapshot } from '../../../domain/booking.ts';
 import { Calendar, type CalendarSnapshot } from '../../../domain/calendar.ts';
 
 /** Repositories of the context that keep snapshots in memory. */
-export function inMemoryBookingPersistence(): {
+export function inMemoryBookingPersistence(db: InMemoryDatabase): {
     bookings: BookingRepository;
     calendars: CalendarRepository;
 } {
-    const bookings = new InMemoryStore<BookingSnapshot>();
-    const calendars = new InMemoryStore<CalendarSnapshot>();
+    const bookings = db.store<BookingSnapshot>();
+    const calendars = db.store<CalendarSnapshot>();
     return {
         bookings: {
             save: async (booking) => bookings.save(booking, booking.toSnapshot()),

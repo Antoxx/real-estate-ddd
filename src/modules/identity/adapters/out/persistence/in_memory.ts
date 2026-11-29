@@ -1,10 +1,10 @@
-import { InMemoryStore } from '../../../../../shared/infra/persistence/in_memory.ts';
+import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/in_memory.ts';
 import type { AccountRepository } from '../../../application/ports.ts';
 import { Account, type AccountSnapshot } from '../../../domain/account.ts';
 
 /** Repositories of the context that keep snapshots in memory. */
-export function inMemoryIdentityPersistence(): { accounts: AccountRepository } {
-    const store = new InMemoryStore<AccountSnapshot>();
+export function inMemoryIdentityPersistence(db: InMemoryDatabase): { accounts: AccountRepository } {
+    const store = db.store<AccountSnapshot>();
     const restore = (s: AccountSnapshot | null | undefined) => (s ? Account.restore(s) : null);
     return {
         accounts: {

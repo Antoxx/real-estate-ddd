@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { UnitOfWork } from '../../application/ports.ts';
 import type { AggregateRoot, Snapshot } from '../../kernel/aggregate_root.ts';
 import { conflict } from '../../kernel/errors.ts';
@@ -7,7 +8,7 @@ import { conflict } from '../../kernel/errors.ts';
  * a caller never shares an object with the store, and a stale version is refused.
  */
 export class InMemoryStore<S extends Snapshot> {
-    readonly #rows = new Map<string, S>();
+    #rows = new Map<string, S>();
 
     /** A copy of the stored snapshot, or null. */
     get(id: string): S | null {
@@ -29,10 +30,56 @@ export class InMemoryStore<S extends Snapshot> {
         this.#rows.set(snapshot.id, { ...structuredClone(snapshot), version: snapshot.version + 1 });
         aggregate.markSaved();
     }
+
+    /** The current rows, to be given back to `restore`. A stored row is replaced, never changed. */
+    backup(): Map<string, S> {
+        return new Map(this.#rows);
+    }
+
+    /** Puts back the rows taken by `backup`. */
+    restore(rows: Map<string, S>): void {
+        this.#rows = rows;
+    }
 }
 
-/** Runs the work without a transaction: a failure in the middle is NOT rolled back. */
-export const inMemoryUnitOfWork: UnitOfWork = {
-    /** Calls the work directly. */
-    run: (work) => work(),
-};
+type Restorable = { backup(): unknown; restore(rows: never): void };
+
+/**
+ * The stores of every module plus a unit of work over them. A failed `run` puts all the stores
+ * back as they were. Transactions run one at a time, so a rollback cannot undo another one's work;
+ * a save made outside of `run` while a transaction is open has no such protection.
+ */
+export class InMemoryDatabase implements UnitOfWork {
+    readonly #stores: Restorable[] = [];
+
+    readonly #open = new AsyncLocalStorage<true>();
+
+    #last: Promise<unknown> = Promise.resolve();
+
+    /** Creates a table that takes part in the transactions of this database. */
+    store<S extends Snapshot>(): InMemoryStore<S> {
+        const store = new InMemoryStore<S>();
+        this.#stores.push(store);
+        return store;
+    }
+
+    /** Runs the work as one transaction; a nested call joins the transaction that is already open. */
+    run<T>(work: () => Promise<T>): Promise<T> {
+        if (this.#open.getStore()) {
+            return work();
+        }
+        const result = this.#last.then(() => this.#open.run(true, () => this.#transaction(work)));
+        this.#last = result.catch(() => undefined);
+        return result;
+    }
+
+    async #transaction<T>(work: () => Promise<T>): Promise<T> {
+        const backups = this.#stores.map((store) => store.backup());
+        try {
+            return await work();
+        } catch (error) {
+            this.#stores.forEach((store, index) => store.restore(backups[index] as never));
+            throw error;
+        }
+    }
+}

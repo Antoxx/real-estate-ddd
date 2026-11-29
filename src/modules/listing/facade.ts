@@ -8,6 +8,4 @@ export type ListingFacade = {
     listByProperty(propertyId: PropertyId): Promise<ListingView[]>;
     /** Is the account the owner of the listed property or an agent with a mandate for it? */
     canManage(id: ListingId, accountId: AccountId): Promise<boolean>;
-    suspend(id: ListingId): Promise<void>;
-    close(id: ListingId): Promise<void>;
 };

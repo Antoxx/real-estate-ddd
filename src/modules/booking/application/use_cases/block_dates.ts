@@ -1,16 +1,25 @@
 import type { DateRange } from '../../../../shared/kernel/dates.ts';
-import type { ListingId } from '../../../../shared/kernel/ids.ts';
+import type { PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { BookingContext } from '../ports.ts';
 
 /**
- * Takes dates out of short-term booking for another reason, for example a signed lease.
- * Fails with `dates_unavailable` when a hold or a booking is already inside the range.
+ * A lease is signed: its term is taken out of short-term booking on every listing of the property
+ * that is still open. Fails with `dates_unavailable` when a guest already holds dates inside the
+ * term: a stay that was promised wins over a lease that is being signed.
  */
-export const blockDates =
+export const blockPropertyForLease =
     (ctx: BookingContext) =>
-    (listingId: ListingId, range: DateRange, ref: string): Promise<void> =>
+    (input: { propertyId: PropertyId; range: DateRange; ref: string }): Promise<void> =>
         ctx.uow.run(async () => {
-            const calendar = await ctx.calendars.get(listingId);
-            calendar.reserve({ ref, kind: 'block', range, expiresAt: null }, ctx.clock.now());
-            await ctx.calendars.save(calendar);
+            for (const listing of await ctx.listings.listShortTermByProperty(input.propertyId)) {
+                if (listing.isClosed) {
+                    continue;
+                }
+                const calendar = await ctx.calendars.get(listing.id);
+                calendar.reserve(
+                    { ref: input.ref, kind: 'block', range: input.range, expiresAt: null },
+                    ctx.clock.now(),
+                );
+                await ctx.calendars.save(calendar);
+            }
         });

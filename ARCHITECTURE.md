@@ -10,7 +10,7 @@
 | Модульный монолит | Один процесс, одна база. Каждый bounded context — папка в `src/modules`. |
 | Гексагональные слои | `domain` ← `application` ← `adapters`. Зависимости идут только внутрь. |
 | Без фреймворка | Express 5 — входной адаптер. Модули собирает руками `src/main/composition_root.ts`. |
-| Без CQRS и событий | Модули вызывают друг друга синхронно через фасады. |
+| Фасады и доменные события | Спросить соседа — через его фасад. Сообщить о случившемся — событием: на него подписывается тот, кого оно касается. Шина синхронная, в процессе; outbox и CQRS нет. |
 | База за портами | Два набора адаптеров: in-memory и PostgreSQL (Kysely). Домен не знает, какой включён. |
 
 ## Контексты
@@ -18,18 +18,22 @@
 | Модуль | Отвечает за | Агрегаты | Зависит от |
 |---|---|---|---|
 | `identity` | Аккаунты | `Account` | — |
-| `property` | Объект недвижимости и его владелец | `Property` | — |
+| `property` | Объект недвижимости и его владелец | `Property` | события `deal` |
 | `agency` | Агентства, риелторы, поручения владельцев | `Agency`, `Mandate` | `property` |
-| `listing` | Предложение: продажа, длительная или посуточная аренда | `Listing` | `property`, `agency` |
-| `booking` | Посуточная аренда: занятые даты и брони | `Calendar`, `Booking` | `listing` |
-| `deal` | Покупка и длительная аренда от заявки до закрытия | `Deal` | `listing`, `booking`, `property` |
+| `listing` | Предложение: продажа, длительная или посуточная аренда | `Listing` | `property`, `agency`, события `deal` |
+| `booking` | Посуточная аренда: занятые даты и брони | `Calendar`, `Booking` | `listing`, события `deal` |
+| `deal` | Покупка и длительная аренда от заявки до закрытия | `Deal` | `listing` |
 
 Граф зависимостей ацикличен. Порядок сборки модулей в composition root повторяет его.
+
+«События `deal`» — зависимость от контракта, а не от модуля: подписчик импортирует типы событий из
+`deal/events.ts` и ничего больше. Поэтому `listing` реагирует на сделки, хотя `deal` сам зависит от
+`listing`, и цикла нет.
 
 ## Структура модуля
 
 ```
-src/modules/booking/
+src/modules/<context>/
   domain/                 агрегаты, value objects, политики
   application/
     ports.ts              выходные порты и контекст use cases
@@ -37,13 +41,17 @@ src/modules/booking/
     index.ts              набор use cases модуля
   adapters/
     in/http/              Express-роутер, zod-схемы
-    in/scheduler/         таймер истечения удержаний
+    in/scheduler/         таймеры
+    in/events/            подписки на события других модулей
     out/persistence/      in_memory.ts и postgres.ts
     out/listing_catalog.ts  адаптер к фасаду другого модуля
-  facade.ts               что модуль обещает другим модулям
+  facade.ts               что модуль обещает другим модулям (есть не у всех)
+  events.ts               какие события модуль объявляет (есть не у всех)
   module.ts               фабрика: порты на входе, роутер и фасад на выходе
-  index.ts                единственный файл, который можно импортировать снаружи
+  index.ts                точка входа для импорта снаружи
 ```
+
+Снаружи модуля можно импортировать только `index.ts` и `events.ts`.
 
 ### Файлы модуля
 
@@ -151,11 +159,13 @@ export type BookingUseCases = ReturnType<typeof bookingUseCases>;
 - `http/router.ts` — функция `bookingRouter(useCases): Router`. Обработчик делает три вещи:
   разбирает вход zod-схемой, берёт `Actor` из запроса, вызывает use case. Ошибки не ловит.
 - `scheduler/` — то же для таймера: вызывает use case по расписанию.
+- `events/` — то же для события другого модуля: функция `subscribeToDealEvents(events, useCases)`
+  подписывается на шине и переводит событие во входные данные своего use case.
 
 #### `adapters/out/` — кто реализует порты
 
 - `persistence/in_memory.ts` и `persistence/postgres.ts` — по фабрике на файл:
-  `inMemoryBookingPersistence()` и `postgresBookingPersistence(pg)`. Обе возвращают один и тот же
+  `inMemoryBookingPersistence(db)` и `postgresBookingPersistence(pg)`. Обе возвращают один и тот же
   набор репозиториев и ведут себя одинаково.
 - Адаптер к другому модулю (`listing_catalog.ts`) — антикоррупционный слой: принимает чужой фасад и
   возвращает порт этого модуля. Здесь и только здесь чужая модель переводится в свою.
@@ -179,18 +189,37 @@ export const listingCatalog = (listing: ListingFacade): ListingCatalog => ({
 Методы фасада системные — без `Actor`: права проверил тот, кто вызывает.
 
 ```ts
-export type BookingFacade = {
-    blockDates(listingId: ListingId, range: DateRange, ref: string): Promise<void>;
-    cancelFutureBookings(listingId: ListingId, from: LocalDate): Promise<number>;
+export type PropertyFacade = {
+    findProperty(id: PropertyId): Promise<PropertyView | null>;
 };
 ```
 
-Модуль, от которого никто не зависит (`deal`), фасада не имеет.
+Фасад — для вопросов: «есть ли такой объект», «может ли этот аккаунт управлять объявлением».
+Модуль, которого никто ни о чём не спрашивает (`booking`, `deal`), фасада не имеет.
+
+#### `events.ts` — что модуль объявляет
+
+Только типы событий, реэкспорт из `domain/events.ts`. Событие — свершившийся факт в прошедшем
+времени и простые данные:
+
+```ts
+export type DealSigned = {
+    readonly type: 'deal.signed';
+    readonly dealId: DealId;
+    readonly listingId: ListingId;
+    readonly propertyId: PropertyId;
+    readonly lease: DateRange | null;
+};
+```
+
+Событие записывает агрегат в том же методе, который меняет состояние (`this.record(event)`).
+Use case после сохранения публикует записанное: `await ctx.events.publish(deal.pullEvents())`.
+Модуль не знает, кто подписан и подписан ли кто-нибудь.
 
 #### `module.ts` — фабрика модуля
 
-Единственное место, где модуль собирается целиком. На входе — репозитории, фасады других модулей и
-общие порты; на выходе — роутер и фасад.
+Единственное место, где модуль собирается целиком. На входе — репозитории, фасады других модулей,
+шина событий и общие порты; на выходе — роутер и, если он есть, фасад.
 
 ```ts
 export type BookingModuleDeps = {
@@ -198,31 +227,32 @@ export type BookingModuleDeps = {
     calendars: CalendarRepository;
     listing: ListingFacade;          // чужой фасад, а не порт
     payments: PaymentGateway;
+    events: EventSubscriber;         // шина: модуль подписывается на чужие события
     clock: Clock;
     uow: UnitOfWork;
     holdTtlHour: number;
+    logger: Logger;
 };
 
-export function createBookingModule(deps: BookingModuleDeps) {
-    const useCases = bookingUseCases({ ...deps, listings: listingCatalog(deps.listing) });
-    const facade: BookingFacade = {
-        blockDates: useCases.blockDates,
-        cancelFutureBookings: useCases.cancelFutureBookings,
-    };
-    return { router: bookingRouter(useCases), facade /* и запуск таймера удержаний */ };
+export function createBookingModule({ logger, events, listing, ...deps }: BookingModuleDeps) {
+    const useCases = bookingUseCases({ ...deps, listings: listingCatalog(listing) });
+    subscribeToDealEvents(events, useCases, logger);
+    return { router: bookingRouter(useCases) /* и запуск таймера удержаний */ };
 }
 ```
+
+Модуль с фасадом (`property`, `agency`, `listing`) собирает его здесь же из своих use cases и
+возвращает рядом с роутером.
 
 Модуль не выбирает себе хранилище и не создаёт соседей: всё это ему передаёт composition root.
 
 #### `index.ts` — точка входа
 
-Реэкспорт того, что видно снаружи: фабрика модуля, тип фасада и его представлений, фабрики
-хранилищ. Доменные классы и use cases не экспортируются.
+Реэкспорт того, что видно снаружи: фабрика модуля, тип фасада и его представлений (если фасад
+есть), фабрики хранилищ. Доменные классы и use cases не экспортируются.
 
 ```ts
 export { createBookingModule } from './module.ts';
-export type { BookingFacade } from './facade.ts';
 export { inMemoryBookingPersistence } from './adapters/out/persistence/in_memory.ts';
 export { postgresBookingPersistence } from './adapters/out/persistence/postgres.ts';
 ```
@@ -234,12 +264,17 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 `Calendar.reserve` → репозитории сохраняют оба агрегата в одной транзакции → снимок брони уходит
 в ответ. Ошибку на любом шаге переводит в HTTP-статус общий `errorHandler`.
 
+Запрос, который задевает другие модули: `POST /deals/:id/sign` → use case `signDeal` → `Deal.sign`
+записывает `deal.signed` → сделка сохранена → `ctx.events.publish` → подписки в `adapters/in/events/`
+модулей `listing` и `booking` вызывают свои use cases в той же транзакции.
+
 ### Общий код
 
-- `src/shared/kernel` — базовый класс агрегата, идентификаторы, `Money`, даты, ошибки и общий
+- `src/shared/kernel` — базовый класс агрегата, тип `DomainEvent`, идентификаторы, `Money`, даты, ошибки и общий
   язык (`PropertyKind`, `OfferType`). Не импортирует ничего, даже npm-пакеты.
-- `src/shared/application` — порты `Clock`, `UnitOfWork`, `Logger` и `Actor`.
-- `src/shared/infra` — конфиг, HTTP-обвязка, логгер, хранилища, заглушка платежей.
+- `src/shared/application` — порты `Clock`, `UnitOfWork`, `EventPublisher`, `EventSubscriber`,
+  `Logger` и `Actor`.
+- `src/shared/infra` — конфиг, HTTP-обвязка, логгер, шина событий, хранилища, заглушка платежей.
 - `src/main` — composition root, выбор хранилища, запуск сервера и миграций.
 
 ### Правила зависимостей
@@ -248,9 +283,11 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 
 1. `domain` импортирует только свой `domain` и `shared/kernel`.
 2. `application` импортирует свой `domain`, свой `application` и `shared/kernel`, `shared/application`.
-3. Чужой модуль доступен только через его `index.ts`, и только из `adapters` или `module.ts`.
-4. `shared` ничего не знает о модулях.
-5. Циклов нет.
+3. Чужой модуль доступен только через его `index.ts` или `events.ts`, и только из `adapters` или
+   `module.ts`.
+4. `events.ts` импортирует только `domain` своего модуля.
+5. `shared` ничего не знает о модулях.
+6. Циклов нет.
 
 ## Доменная модель
 
@@ -289,12 +326,32 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 Состояния: `applied` → `terms_agreed` → `signed` → `closed`; до подписания любая сторона может выйти
 (`cancelled` — заявитель, `rejected` — сторона владельца).
 
-**Сценарии через несколько модулей** оркеструет use case модуля `deal` в одной транзакции:
+**Сценарии через несколько модулей** идут через события сделки. `Deal` записывает `deal.signed` и
+`deal.closed`, а что из этого следует, решает каждый контекст сам:
 
-- подписание аренды блокирует её срок в календаре посуточного объявления, приостанавливает это
-  объявление и закрывает объявление о длительной аренде. Если на этот срок уже есть бронь,
-  подписать нельзя;
-- закрытие покупки закрывает все объявления объекта, отменяет будущие брони и меняет владельца.
+| Событие | `listing` | `booking` | `property` |
+|---|---|---|---|
+| `deal.signed`, аренда | закрывает сданное объявление, приостанавливает посуточные | блокирует срок аренды в календарях; при брони на этот срок — отказ | — |
+| `deal.closed`, покупка | закрывает все объявления объекта | отменяет будущие брони | меняет владельца |
+
+На подписание покупки и закрытие аренды никто не реагирует.
+
+## События
+
+Событие — факт, который агрегат записал, меняя состояние. Use case публикует его после сохранения,
+шина (`shared/infra/events/in_process_event_bus.ts`) сразу вызывает подписчиков по очереди.
+
+- **Одна транзакция.** Подписчики выполняются до возврата из `publish` и в той же единице работы,
+  что и причина. Всё фиксируется вместе или не фиксируется вовсе.
+- **Подписчик может отказать.** Его ошибка — ошибка всей операции. Так бронь гостя не даёт
+  подписать аренду: `booking` бросает `dates_unavailable`, подписание откатывается, клиент получает 409.
+- **Порядок подписчиков не важен.** Подписчики одного события не зависят от результата друг друга:
+  каждый читает только свои данные и данные события.
+- **Причина не знает о следствиях.** `deal` не импортирует `booking` и `property`; новая реакция на
+  сделку добавляется подписчиком, без правок в `deal`.
+
+Что из этого следует: реакции синхронные, поэтому медленный подписчик замедляет запрос, а доставки
+«после фиксации» и повторов нет. Для уведомлений и вызовов внешних систем нужен outbox.
 
 ## Хранение
 
@@ -306,7 +363,9 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
   версией падает с `concurrent_modification`. Так две одновременные брони на одни даты не
   проходят обе: обе меняют один `Calendar`.
 - **Транзакции.** Порт `UnitOfWork`. В PostgreSQL открытая транзакция лежит в
-  `AsyncLocalStorage`, поэтому репозитории разных модулей попадают в неё сами.
+  `AsyncLocalStorage`, поэтому репозитории разных модулей попадают в неё сами. В памяти
+  `InMemoryDatabase` при ошибке возвращает все таблицы в состояние до начала и выполняет
+  транзакции по одной.
 - **Контрактные тесты.** Один набор ожиданий гоняется по обоим адаптерам
   (`calendar_repository.contract.spec.ts`), сквозные сценарии — тоже (`test/e2e.spec.ts`).
 
@@ -328,8 +387,10 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 
 ## Известные упрощения
 
-- In-memory `UnitOfWork` не откатывает изменения. Use cases выполняют шаги, которые могут упасть,
-  первыми, но атомарность гарантирует только PostgreSQL.
+- Шина событий синхронная и живёт в памяти процесса: нет outbox, повторов и доставки в другой
+  процесс.
+- В памяти транзакции выполняются по одной, а запись вне `uow.run` в откат не попадает. Для тестов
+  и разработки этого достаточно, уровни изоляции PostgreSQL это не воспроизводит.
 - Типы таблиц всех модулей описаны в одном файле `shared/infra/persistence/postgres/database.ts`,
   миграции — в соседнем. Для раздельных схем их нужно разнести по модулям.
 - Аутентификация — заглушка: заголовок `X-Account-Id`. Меняется один middleware.
@@ -340,6 +401,7 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 
 ## Куда расти
 
-- Доменные события и outbox вместо синхронных вызовов из `deal` в `listing` и `booking`.
+- Outbox и асинхронные подписчики для реакций, которым не нужна общая транзакция: уведомления,
+  внешние системы.
 - Отдельные read-модели для поиска.
 - Настоящая аутентификация и платёжный провайдер за существующими портами.

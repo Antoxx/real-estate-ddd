@@ -11,5 +11,9 @@ export const listingCatalog = (listing: ListingFacade): ListingCatalog => ({
         const { nightlyRate, minNights, bookingMode } = view.offer;
         return { id: view.id, nightlyRate, minNights, bookingMode };
     },
+    listShortTermByProperty: async (propertyId) =>
+        (await listing.listByProperty(propertyId))
+            .filter((view) => view.offer.type === 'short_term_rent')
+            .map((view) => ({ id: view.id, isClosed: view.status === 'closed' })),
     canManage: (listingId, accountId) => listing.canManage(listingId, accountId),
 });

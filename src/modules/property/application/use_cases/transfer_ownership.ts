@@ -2,7 +2,7 @@ import { notFound } from '../../../../shared/kernel/errors.ts';
 import type { AccountId, PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { PropertyContext } from '../ports.ts';
 
-/** Not exposed over HTTP: only a closed purchase deal changes the owner. */
+/** Not exposed over HTTP: the owner changes only as a reaction to a closed purchase. */
 export const transferOwnership =
     (ctx: PropertyContext) =>
     async (id: PropertyId, newOwnerId: AccountId): Promise<void> => {

@@ -1,11 +1,11 @@
-import { InMemoryStore } from '../../../../../shared/infra/persistence/in_memory.ts';
+import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/in_memory.ts';
 import type { ListingRepository } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
 import { headlinePrice } from '../../../domain/offer.ts';
 
 /** Repositories of the context that keep snapshots in memory. */
-export function inMemoryListingPersistence(): { listings: ListingRepository } {
-    const store = new InMemoryStore<ListingSnapshot>();
+export function inMemoryListingPersistence(db: InMemoryDatabase): { listings: ListingRepository } {
+    const store = db.store<ListingSnapshot>();
     return {
         listings: {
             save: async (listing) => store.save(listing, listing.toSnapshot()),

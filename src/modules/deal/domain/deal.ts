@@ -3,6 +3,7 @@ import { addMonths, localDate, type DateRange, type LocalDate } from '../../../s
 import { conflict, invariant } from '../../../shared/kernel/errors.ts';
 import { newId, type AccountId, type DealId, type ListingId, type PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
+import type { DealClosed, DealSigned } from './events.ts';
 
 export type DealTerms =
     | { kind: 'purchase'; price: Money }
@@ -81,11 +82,29 @@ export class Deal extends AggregateRoot<DealId> {
     /** The applicant signs the agreed terms. */
     sign(): void {
         this.#move('sign', ['terms_agreed'], 'signed');
+        const event: DealSigned = {
+            type: 'deal.signed',
+            dealId: this.id,
+            listingId: this.listingId,
+            propertyId: this.propertyId,
+            lease: this.leaseRange,
+        };
+        this.record(event);
     }
 
     /** The owner's side confirms the payment and the handover. */
-    close(): void {
+    close(today: LocalDate): void {
         this.#move('close', ['signed'], 'closed');
+        const event: DealClosed = {
+            type: 'deal.closed',
+            dealId: this.id,
+            listingId: this.listingId,
+            propertyId: this.propertyId,
+            kind: this.terms.kind,
+            applicantId: this.applicantId,
+            closedOn: today,
+        };
+        this.record(event);
     }
 
     /** `by` decides how the deal ends: the applicant cancels, the owner's side rejects. */

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { inMemoryUnitOfWork } from '../../../../../shared/infra/persistence/in_memory.ts';
+import { InMemoryDatabase } from '../../../../../shared/infra/persistence/in_memory.ts';
 import { connectTestDatabase, TEST_DATABASE_URL } from '../../../../../shared/infra/persistence/postgres/testing.ts';
 import type { UnitOfWork } from '../../../../../shared/application/ports.ts';
 import { dateRange } from '../../../../../shared/kernel/dates.ts';
@@ -65,7 +65,7 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
             expect((await calendars.get(id)).toSnapshot().entries.map((e) => e.ref)).toEqual(['a']);
         });
 
-        it.skipIf(name === 'in-memory')('rolls a failed unit of work back', async () => {
+        it('rolls a failed unit of work back', async () => {
             const { calendars, uow } = subject;
             const id: ListingId = newId();
             const failing = uow.run(async () => {
@@ -80,11 +80,10 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
     });
 }
 
-contract('in-memory', async () => ({
-    ...inMemoryBookingPersistence(),
-    uow: inMemoryUnitOfWork,
-    close: async () => {},
-}));
+contract('in-memory', async () => {
+    const db = new InMemoryDatabase();
+    return { ...inMemoryBookingPersistence(db), uow: db, close: async () => {} };
+});
 
 contract(
     'postgres',

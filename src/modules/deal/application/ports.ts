@@ -1,5 +1,4 @@
-import type { Clock, UnitOfWork } from '../../../shared/application/ports.ts';
-import type { DateRange, LocalDate } from '../../../shared/kernel/dates.ts';
+import type { Clock, EventPublisher, UnitOfWork } from '../../../shared/application/ports.ts';
 import type { AccountId, DealId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { Deal } from '../domain/deal.ts';
@@ -23,19 +22,7 @@ export type DealListing = {
 
 export type ListingCatalog = {
     find(listingId: ListingId): Promise<DealListing | null>;
-    listByProperty(propertyId: PropertyId): Promise<DealListing[]>;
     canManage(listingId: ListingId, accountId: AccountId): Promise<boolean>;
-    suspend(listingId: ListingId): Promise<void>;
-    close(listingId: ListingId): Promise<void>;
-};
-
-export type ShortTermCalendar = {
-    blockDates(listingId: ListingId, range: DateRange, ref: string): Promise<void>;
-    cancelFutureBookings(listingId: ListingId, from: LocalDate): Promise<number>;
-};
-
-export type PropertyRegistry = {
-    transferOwnership(propertyId: PropertyId, newOwnerId: AccountId): Promise<void>;
 };
 
 export type PaymentGateway = {
@@ -45,9 +32,8 @@ export type PaymentGateway = {
 export type DealContext = {
     deals: DealRepository;
     listings: ListingCatalog;
-    calendar: ShortTermCalendar;
-    properties: PropertyRegistry;
     payments: PaymentGateway;
+    events: EventPublisher;
     clock: Clock;
     uow: UnitOfWork;
 };

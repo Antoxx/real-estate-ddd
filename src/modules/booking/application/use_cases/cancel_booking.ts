@@ -1,7 +1,7 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
 import type { LocalDate } from '../../../../shared/kernel/dates.ts';
 import { forbidden, notFound } from '../../../../shared/kernel/errors.ts';
-import type { BookingId, ListingId } from '../../../../shared/kernel/ids.ts';
+import type { BookingId, PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { Booking, BookingSnapshot } from '../../domain/booking.ts';
 import type { BookingContext } from '../ports.ts';
 
@@ -33,15 +33,21 @@ export const cancelBooking =
             return booking.toSnapshot();
         });
 
-/** Called when the property is sold: stays that have not ended by `from` are cancelled. */
-export const cancelFutureBookings =
+/**
+ * The property is sold: the new owner did not promise these stays, so those that have not ended
+ * by `from` are cancelled on every short-term listing of the property. Returns how many.
+ */
+export const cancelStaysOfSoldProperty =
     (ctx: BookingContext) =>
-    (listingId: ListingId, from: LocalDate): Promise<number> =>
+    (input: { propertyId: PropertyId; from: LocalDate }): Promise<number> =>
         ctx.uow.run(async () => {
-            const bookings = await ctx.bookings.findActiveByListing(listingId);
-            const future = bookings.filter((booking) => booking.range.to > from);
-            for (const booking of future) {
-                await cancel(ctx, booking);
+            let cancelled = 0;
+            for (const listing of await ctx.listings.listShortTermByProperty(input.propertyId)) {
+                const bookings = await ctx.bookings.findActiveByListing(listing.id);
+                for (const booking of bookings.filter((active) => active.range.to > input.from)) {
+                    await cancel(ctx, booking);
+                    cancelled += 1;
+                }
             }
-            return future.length;
+            return cancelled;
         });
