@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LOG_LEVELS, type LogLevel } from './logging/logger.ts';
 
 const schema = z.object({
     PORT: z.coerce.number().int().positive().default(3000),
@@ -6,6 +7,7 @@ const schema = z.object({
     DATABASE_URL: z.string().optional(),
     HOLD_TTL_HOUR: z.coerce.number().positive().default(24),
     HOLD_SWEEP_SEC: z.coerce.number().positive().default(60),
+    LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
 });
 
 export type Config = {
@@ -14,6 +16,7 @@ export type Config = {
     databaseUrl?: string;
     holdTtlHour: number;
     holdSweepSec: number;
+    logLevel: LogLevel;
 };
 
 /** Reads the configuration from the environment and fails fast on a wrong value. */
@@ -28,5 +31,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         databaseUrl: parsed.DATABASE_URL,
         holdTtlHour: parsed.HOLD_TTL_HOUR,
         holdSweepSec: parsed.HOLD_SWEEP_SEC,
+        logLevel: parsed.LOG_LEVEL,
     };
 }

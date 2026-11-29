@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/main/composition_root.ts';
+import { silentLogger } from '../src/shared/infra/logging/logger.ts';
 import { inMemoryPersistence, postgresPersistence, type Persistence } from '../src/main/persistence.ts';
 import { connectTestDatabase, TEST_DATABASE_URL } from '../src/shared/infra/persistence/postgres/testing.ts';
 
@@ -24,7 +25,7 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
 
         beforeAll(async () => {
             persistence = await createPersistence();
-            system = buildApp({ persistence, holdTtlHour: 24, clock });
+            system = buildApp({ persistence, holdTtlHour: 24, clock, logger: silentLogger });
         });
         afterAll(() => persistence.close());
 
@@ -59,6 +60,16 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
         };
         const book = (as: string, listingId: string, from: string, to: string, expected = 201) =>
             call('post', '/bookings', as, { listingId, from, to }, expected);
+
+        it('answers 400 to a malformed JSON body', async () => {
+            const response = await request(system.app)
+                .post('/accounts')
+                .set('Content-Type', 'application/json')
+                .send('{bad');
+
+            expect(response.status).toBe(400);
+            expect(response.body.error.code).toBe('invalid_request');
+        });
 
         it('requires a known account', async () => {
             await call('post', '/properties', undefined, { address: ADDRESS, details: APARTMENT }, 401);

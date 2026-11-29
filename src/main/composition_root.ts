@@ -5,15 +5,16 @@ import { createDealModule } from '../modules/deal/index.ts';
 import { createIdentityModule } from '../modules/identity/index.ts';
 import { createListingModule } from '../modules/listing/index.ts';
 import { createPropertyModule } from '../modules/property/index.ts';
-import type { Clock } from '../shared/application/ports.ts';
+import type { Clock, Logger } from '../shared/application/ports.ts';
 import { FakePaymentGateway } from '../shared/infra/fake_payment_gateway.ts';
-import { actorMiddleware, errorHandler } from '../shared/infra/http/http.ts';
+import { actorMiddleware, errorHandler, requestLogMiddleware } from '../shared/infra/http/http.ts';
 import { systemClock } from '../shared/infra/system_clock.ts';
 import type { Persistence } from './persistence.ts';
 
 export type AppOptions = {
     persistence: Persistence;
     holdTtlHour: number;
+    logger: Logger;
     clock?: Clock;
 };
 
@@ -22,7 +23,7 @@ export type AppOptions = {
  * The order of the modules is the dependency graph: each one receives the facades it needs.
  */
 export function buildApp(options: AppOptions) {
-    const { persistence, holdTtlHour } = options;
+    const { persistence, holdTtlHour, logger } = options;
     const { uow } = persistence;
     const clock = options.clock ?? systemClock;
     const payments = new FakePaymentGateway();
@@ -50,6 +51,7 @@ export function buildApp(options: AppOptions) {
         clock,
         uow,
         holdTtlHour,
+        logger: logger.with({ module: 'booking' }),
     });
     const deal = createDealModule({
         deals: persistence.deals,
@@ -62,12 +64,13 @@ export function buildApp(options: AppOptions) {
     });
 
     const app: Express = express();
+    app.use(requestLogMiddleware(logger, clock));
     app.use(express.json());
     app.use(actorMiddleware(identity.facade));
     for (const module of [identity, property, agency, listing, booking, deal]) {
         app.use(module.router);
     }
-    app.use(errorHandler);
+    app.use(errorHandler(logger));
 
     return { app, payments, booking };
 }

@@ -1,13 +1,34 @@
+import { randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
-import type { Actor } from '../../application/ports.ts';
+import type { Actor, Clock, Logger } from '../../application/ports.ts';
 import { DomainError, unauthorized, type ErrorKind } from '../../kernel/errors.ts';
 import { asId, type AccountId, type Id } from '../../kernel/ids.ts';
 import { OFFER_TYPES, PROPERTY_KINDS } from '../../kernel/published_language.ts';
+import { logContext } from '../logging/log_context.ts';
 
 export type AccountVerifier = {
     accountExists(id: AccountId): Promise<boolean>;
 };
+
+/** Opens the log context of a request and writes one record when the response is sent. */
+export const requestLogMiddleware =
+    (logger: Logger, clock: Clock): RequestHandler =>
+    (req, res, next) => {
+        const startedAt = clock.now().getTime();
+        logContext.run({ requestId: randomUUID() }, () => {
+            res.on('finish', () => {
+                logger.info('Request handled', {
+                    method: req.method,
+                    // The route pattern, not the URL: ids in the path would make every record unique.
+                    path: typeof req.route?.path === 'string' ? req.route.path : undefined,
+                    status: res.statusCode,
+                    durationMs: clock.now().getTime() - startedAt,
+                });
+            });
+            next();
+        });
+    };
 
 /**
  * Authentication stub: the caller names their account in the X-Account-Id header.
@@ -23,6 +44,7 @@ export const actorMiddleware =
                 throw unauthorized('Unknown account');
             }
             res.locals.actor = { accountId } satisfies Actor;
+            logContext.add({ accountId });
         }
         next();
     };
@@ -65,11 +87,18 @@ const STATUS: Record<ErrorKind, number> = {
 };
 
 /** Maps a DomainError to an HTTP status. Anything else is logged and hidden behind a 500. */
-export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
-    if (error instanceof DomainError) {
-        res.status(STATUS[error.kind]).json({ error: { code: error.code, message: error.message } });
-        return;
-    }
-    console.error(error);
-    res.status(500).json({ error: { code: 'internal_error', message: 'Internal server error' } });
-};
+export const errorHandler =
+    (logger: Logger): ErrorRequestHandler =>
+    (error, _req, res, _next) => {
+        if (error instanceof DomainError) {
+            res.status(STATUS[error.kind]).json({ error: { code: error.code, message: error.message } });
+            return;
+        }
+        // A body express.json() could not parse is the caller's mistake, not ours.
+        if ((error as { type?: string }).type === 'entity.parse.failed') {
+            res.status(400).json({ error: { code: 'invalid_request', message: 'Malformed JSON body' } });
+            return;
+        }
+        logger.error('Request failed', { error });
+        res.status(500).json({ error: { code: 'internal_error', message: 'Internal server error' } });
+    };

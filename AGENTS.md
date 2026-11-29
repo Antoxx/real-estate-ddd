@@ -38,8 +38,8 @@ src/modules/<context>/
   module.ts               фабрика модуля
   index.ts                единственная точка входа снаружи
 src/shared/kernel/        базовые типы домена, без единого импорта наружу
-src/shared/application/   порты Clock, UnitOfWork, Actor
-src/shared/infra/         конфиг, HTTP-обвязка, хранилища, заглушка платежей
+src/shared/application/   порты Clock, UnitOfWork, Logger, Actor
+src/shared/infra/         конфиг, HTTP-обвязка, логгер, хранилища, заглушка платежей
 src/main/                 composition root, выбор хранилища, сервер, миграции
 test/                     сквозные сценарии по HTTP
 ```
@@ -87,6 +87,8 @@ test/                     сквозные сценарии по HTTP
 - **Правило на несколько агрегатов** проверяет use case; правило внутри одного агрегата — агрегат.
 - **Общий язык** — `PropertyKind` и `OfferType` в `shared/kernel/published_language.ts`. Добавляй
   туда понятие, только если оно одинаково значит во всех контекстах.
+- **Логи** — только через порт `Logger`, не через `console`. Сообщение — неизменная фраза,
+  переменное — полями из словаря `LogFields`. Подробности — в разделе 4.2 стиля кода.
 - **HTTP** — пути и query-параметры в snake_case, поля JSON-тела в camelCase.
 - **Документация** — на русском.
 

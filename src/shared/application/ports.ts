@@ -16,3 +16,30 @@ export type Clock = {
 export type UnitOfWork = {
     run<T>(work: () => Promise<T>): Promise<T>;
 };
+
+/** The closed dictionary of log fields. A new field is added here first, not at the call site. */
+export type LogFields = {
+    requestId?: string;
+    accountId?: string;
+    module?: string;
+    method?: string;
+    path?: string;
+    status?: number;
+    durationMs?: number;
+    port?: number;
+    count?: number;
+    error?: unknown;
+};
+
+/**
+ * The message is a short constant phrase; everything variable goes into the fields.
+ * `error` is a failure on our side, `warning` is unexpected but survived.
+ */
+export type Logger = {
+    debug(message: string, fields?: LogFields): void;
+    info(message: string, fields?: LogFields): void;
+    warning(message: string, fields?: LogFields): void;
+    error(message: string, fields?: LogFields): void;
+    /** A logger that adds the given fields to every record. */
+    with(fields: LogFields): Logger;
+};

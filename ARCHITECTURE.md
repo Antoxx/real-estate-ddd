@@ -238,8 +238,8 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 
 - `src/shared/kernel` — базовый класс агрегата, идентификаторы, `Money`, даты, ошибки и общий
   язык (`PropertyKind`, `OfferType`). Не импортирует ничего, даже npm-пакеты.
-- `src/shared/application` — порты `Clock`, `UnitOfWork` и `Actor`.
-- `src/shared/infra` — конфиг, HTTP-обвязка, хранилища, заглушка платежей.
+- `src/shared/application` — порты `Clock`, `UnitOfWork`, `Logger` и `Actor`.
+- `src/shared/infra` — конфиг, HTTP-обвязка, логгер, хранилища, заглушка платежей.
 - `src/main` — composition root, выбор хранилища, запуск сервера и миграций.
 
 ### Правила зависимостей
@@ -309,6 +309,22 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
   `AsyncLocalStorage`, поэтому репозитории разных модулей попадают в неё сами.
 - **Контрактные тесты.** Один набор ожиданий гоняется по обоим адаптерам
   (`calendar_repository.contract.spec.ts`), сквозные сценарии — тоже (`test/e2e.spec.ts`).
+
+## Логи
+
+Логи структурированные: одна запись — одна строка JSON в stdout с полями `time`, `level`, `message`
+и полями из закрытого словаря `LogFields`. Порт `Logger` лежит в `shared/application`, реализация —
+в `shared/infra/logging/logger.ts`.
+
+Поля, общие для единицы работы, живут в `logContext` (`AsyncLocalStorage`). HTTP-запрос получает
+`requestId` в `requestLogMiddleware`, а `accountId` — в `actorMiddleware`; тик таймера получает свой
+`requestId` в `hold_expiry.ts`. Логгер подмешивает контекст в каждую запись сам.
+
+На каждый запрос пишется одна запись `Request handled` с методом, шаблоном маршрута, статусом и
+длительностью. Ошибки домена (4xx) отдельно не логируются; необработанная ошибка пишется уровнем
+`error` со стеком, клиент получает только `internal_error`.
+
+Логгер передаётся модулю зависимостью и только тому, которому есть что писать. Сейчас это `booking`.
 
 ## Известные упрощения
 
