@@ -18,6 +18,8 @@ export type ListingCard = {
     /** The price, the monthly rent or the nightly rate. */
     price: Money;
     address: PropertyAddress;
+    /** The shortest stay a short-term listing takes; null for the other kinds of offers. */
+    minNights: number | null;
 };
 
 export type PropertyAddress = {
@@ -34,7 +36,7 @@ export type ListingSearchCriteria = {
     maxPrice?: number;
     /** Matched as a whole, ignoring case. */
     city?: string;
-    /** Only short-term listings with every night of the stay free. */
+    /** Only short-term listings that take a stay of this length and have every night of it free. */
     stay?: DateRange;
     limit: number;
     offset: number;

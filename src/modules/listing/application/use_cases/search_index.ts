@@ -23,6 +23,7 @@ export const showInSearch =
             offerType: listing.offer.type,
             price: headlinePrice(listing.offer),
             address: property.address,
+            minNights: listing.offer.type === 'short_term_rent' ? listing.offer.minNights : null,
         });
     };
 

@@ -63,6 +63,7 @@ const searchResultSchema = z
                     street: z.string(),
                     building: z.string(),
                 }),
+                minNights: z.number().int().nullable(),
             }),
         ),
         total: z.number().int(),

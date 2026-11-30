@@ -75,6 +75,8 @@ export type ListingCard = {
     /** The price, the monthly rent or the nightly rate. */
     price: Money;
     address: PropertyAddress;
+    /** The shortest stay a short-term listing takes; null for the other kinds of offers. */
+    minNights: number | null;
 };
 ```
 
@@ -88,6 +90,7 @@ export type ListingCard = {
 | `offerType` | `Listing.offer.type` | Фильтр `offer_type` |
 | `price` | `headlinePrice(listing.offer)` | Фильтр `max_price` и сортировка |
 | `address` | `Property.address` из модуля `property` | Фильтр `city`, показ в списке |
+| `minNights` | `Listing.offer.minNights`; `null` не у посуточных | Поиск по датам: объявление не берёт срок короче |
 
 Два поля заслуживают пояснения.
 
@@ -311,7 +314,14 @@ export const searchListings =
 
 1. вид сделки — посуточная аренда. Для продажи и длительной аренды «свободные ночи» не имеют
    смысла, поэтому с датами они не возвращаются вовсе;
-2. нет ни одной занятой записи, пересекающейся с запрошенным диапазоном.
+2. нет ни одной занятой записи, пересекающейся с запрошенным диапазоном;
+3. запрошенный срок не короче минимального для объявления.
+
+Третье условие нужно, чтобы поиск не предлагал того, что нельзя забронировать. Объявление с
+минимумом в три ночи по запросу на две не возвращается: бронь на такой срок всё равно получила бы
+отказ `stay_too_short`. Правило о минимальном сроке при этом осталось в `booking`, поиск только
+знает число. Сквозной тест проверяет согласованность: срок, который поиск отсеял, бронь
+отклоняет, а срок, который поиск предложил, принимает.
 
 Диапазоны полуоткрытые, как везде в проекте: день выезда не занят. Бронь с 10 по 15 марта не мешает
 искать с 15 по 18. Условие пересечения — `date_from < :to and date_to > :from`.
@@ -408,6 +418,10 @@ export type ListingSearchIndex = {
 |---|---|
 | `002_search` | Создаёт `listing_search` с индексами и удаляет из `listing_listings` колонки `property_kind` и `price_amount`: кроме поиска их никто не читал |
 | `003_search_busy_dates` | Создаёт `listing_search_busy` с индексом |
+| `004_search_min_nights` | Добавляет в `listing_search` колонку `min_nights` и заполняет её для существующих карточек |
+
+Миграция `004` новую колонку заполняет сама: минимальный срок лежит в `listing_listings`, а это
+таблица того же модуля. Пересборка для неё не нужна.
 
 Обе таблицы создаются **пустыми**. Read-модель собирается из данных трёх модулей: объявлений,
 адресов объектов и календарей. Миграция модуля не читает таблицы другого модуля, поэтому наполнить
@@ -450,7 +464,8 @@ export type ListingSearchIndex = {
             "propertyKind": "apartment",
             "offerType": "sale",
             "price": { "amount": 500, "currency": "RUB" },
-            "address": { "country": "RU", "city": "Kazan", "street": "Lenina", "building": "5" }
+            "address": { "country": "RU", "city": "Kazan", "street": "Lenina", "building": "5" },
+            "minNights": null
         }
     ],
     "total": 1
@@ -520,8 +535,9 @@ export type ListingSearchIndex = {
 поиск считает даты занятыми, хотя забронировать их уже можно. Ошибка в безопасную сторону:
 объявление не покажется свободным, когда оно занято.
 
-**Поиск по датам не проверяет минимальный срок.** Объявление с минимумом в три ночи найдётся и по
-запросу на одну; отказ `stay_too_short` придёт при бронировании. Минимального срока нет в карточке.
+**Минимальный срок копируется в момент публикации**, как и адрес. Изменить условия опубликованного
+объявления сейчас нельзя, поэтому расхождения быть не может; когда появится такая операция, ей
+понадобится обновлять карточку.
 
 **Адрес копируется в момент публикации.** Если адрес объекта изменится, карточка останется со
 старым. Сейчас это невозможно: у `Property` нет операции смены адреса. Когда она появится, ей
@@ -657,7 +673,7 @@ await ctx.events.publish(listing.pullEvents());
 | Адаптер в памяти | `src/modules/listing/adapters/out/persistence/in_memory.ts` |
 | Адаптер PostgreSQL | `src/modules/listing/adapters/out/persistence/postgres.ts` |
 | Таблица простых строк в памяти | `src/shared/infra/persistence/in_memory.ts`, `InMemoryTable` |
-| Таблицы и миграции | `src/modules/listing/adapters/out/persistence/postgres_schema.ts`, `002_search` и `003_search_busy_dates` |
+| Таблицы и миграции | `src/modules/listing/adapters/out/persistence/postgres_schema.ts`, `002_search`, `003_search_busy_dates` и `004_search_min_nights` |
 | Пересборка карточек | `src/modules/listing/application/use_cases/search_index.ts`, `rebuildSearchCards` |
 | Повторное объявление занятых дат | `src/modules/booking/application/use_cases/republish_taken_dates.ts` |
 | Сборка двух шагов в одну операцию | `src/main/composition_root.ts`, `rebuildSearch` |

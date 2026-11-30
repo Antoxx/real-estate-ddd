@@ -98,6 +98,7 @@ persistenceContract(
                     offerType,
                     price: RUB(price),
                     address: { country: 'RU', city, street: 'Tverskaya', building: '1' },
+                    minNights: offerType === 'short_term_rent' ? 1 : null,
                 });
             const search = async (city: string, criteria: Partial<ListingSearchCriteria> = {}) =>
                 index().search({ city, limit: 20, offset: 0, ...criteria });
@@ -178,6 +179,22 @@ persistenceContract(
                 expect(await on('2030-03-15', '2030-03-18')).toEqual([100, 200]);
                 expect(await on('2030-03-05', '2030-03-10')).toEqual([100, 200]);
                 expect(await prices(city)).toEqual([50, 100, 200]);
+            });
+
+            it('with a stay, leaves out the listings whose shortest stay is longer than it', async () => {
+                const city = newId();
+                const card = cardsIn(city);
+                await index().put({ ...card(100, 'short_term_rent'), minNights: 1 });
+                await index().put({ ...card(200, 'short_term_rent'), minNights: 3 });
+                await index().put({ ...card(300, 'short_term_rent'), minNights: 7 });
+                const nightsFrom = (to: string) => prices(city, { stay: dateRange('2030-03-10', to) });
+
+                expect(await nightsFrom('2030-03-11')).toEqual([100]);
+                expect(await nightsFrom('2030-03-12')).toEqual([100]);
+                expect(await nightsFrom('2030-03-13')).toEqual([100, 200]);
+                expect(await nightsFrom('2030-03-17')).toEqual([100, 200, 300]);
+                // Without dates the shortest stay does not matter.
+                expect(await prices(city)).toEqual([100, 200, 300]);
             });
 
             it('replaces busy dates marked under the same reference, and frees them once', async () => {

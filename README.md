@@ -46,7 +46,7 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 | `POST /agencies`, `POST /agencies/:id/agents` | Агентство и риелторы |
 | `POST /mandates`, `POST /mandates/:id/revoke` | Поручение владельца агентству |
 | `POST /listings`, `GET /listings/:id` | Объявление |
-| `GET /listings` | Поиск опубликованных объявлений: `offer_type`, `property_kind`, `max_price`, `city`, `available_from` + `available_to` (свободные даты, только посуточные), `limit`, `offset`. Ответ — `{ items, total }`, дешёвые первыми |
+| `GET /listings` | Поиск опубликованных объявлений: `offer_type`, `property_kind`, `max_price`, `city`, `available_from` + `available_to` (свободные даты, только посуточные, срок не короче минимального), `limit`, `offset`. Ответ — `{ items, total }`, дешёвые первыми |
 | `POST /listings/:id/{publish,suspend,close}` | Статус объявления |
 | `POST /bookings`, `GET /bookings/:id` | Посуточная бронь |
 | `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена. Ответ на отмену содержит `refund` — сумму, которая вернётся гостю |

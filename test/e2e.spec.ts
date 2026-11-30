@@ -265,6 +265,7 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 offerType: 'short_term_rent',
                 price: RUB(1),
                 address: { ...ADDRESS, city },
+                minNights: 1,
             });
             await index.markFree(asId(booked), stay.id);
             await index.markBusy({
@@ -331,6 +332,31 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
 
             await call('get', '/listings?available_from=2030-03-10', undefined, undefined, 400);
             await call('get', '/listings?available_from=2030-03-15&available_to=2030-03-10', undefined, undefined, 400);
+        });
+
+        it('does not offer a listing for a stay shorter than it takes', async () => {
+            const owner = await account('owner');
+            const city = `Short-${name}`;
+            const inCity = async (minNights: number) => {
+                const { id: propertyId } = await call('post', '/properties', owner, {
+                    address: { ...ADDRESS, city },
+                    details: APARTMENT,
+                });
+                return listing(owner, propertyId, { ...shortTerm('instant'), minNights });
+            };
+            const [anyStay, threeNights] = [await inCity(1), await inCity(3)];
+            const found = async (from: string, to: string): Promise<{ id: string; minNights: number }[]> =>
+                (await call('get', `/listings?city=${city}&available_from=${from}&available_to=${to}`)).items;
+            const ids = (items: { id: string }[]) => items.map((item) => item.id).sort();
+
+            expect(ids(await found('2032-03-10', '2032-03-12'))).toEqual([anyStay]);
+            const forThree = await found('2032-03-10', '2032-03-13');
+            expect(ids(forThree)).toEqual([anyStay, threeNights].sort());
+            expect(forThree.map((item) => item.minNights).sort()).toEqual([1, 3]);
+            // What search offers can be booked: the stay it left out is refused, the one it offered is not.
+            const guest = await account('guest');
+            expect((await book(guest, threeNights, '2032-03-10', '2032-03-12', 400)).error.code).toBe('stay_too_short');
+            await book(guest, threeNights, '2032-03-10', '2032-03-13');
         });
 
         it('frees the dates of an expired request in search once the holds are swept', async () => {

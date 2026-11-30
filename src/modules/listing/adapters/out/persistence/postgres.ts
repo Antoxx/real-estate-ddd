@@ -1,4 +1,5 @@
 import { sql } from 'kysely';
+import { nights } from '../../../../../shared/kernel/dates.ts';
 import { conflict } from '../../../../../shared/kernel/errors.ts';
 import { isUniqueViolation, type PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
 import type { ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
@@ -65,6 +66,7 @@ export function postgresListingPersistence(pg: PostgresContext): {
                     offer_type: card.offerType,
                     price_amount: card.price.amount,
                     price_currency: card.price.currency,
+                    min_nights: card.minNights,
                     ...card.address,
                 };
                 await db()
@@ -94,6 +96,8 @@ export function postgresListingPersistence(pg: PostgresContext): {
                     // Half-open ranges: a stay may start on the day another one ends.
                     query = query
                         .where('offer_type', '=', 'short_term_rent')
+                        // A listing without a minimum takes a stay of any length.
+                        .where((eb) => eb.or([eb('min_nights', 'is', null), eb('min_nights', '<=', nights(stay))]))
                         .where(({ not, exists, selectFrom }) =>
                             not(
                                 exists(
@@ -142,6 +146,7 @@ export function postgresListingPersistence(pg: PostgresContext): {
                             street: row.street,
                             building: row.building,
                         },
+                        minNights: row.min_nights,
                     })),
                     total: Number(count.total),
                 };

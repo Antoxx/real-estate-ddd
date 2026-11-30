@@ -23,6 +23,7 @@ export type ListingTables = {
         city: string;
         street: string;
         building: string;
+        min_nights: number | null;
     };
     /** Dates that are not free, one row per booking, hold or block. Part of the search read model. */
     listing_search_busy: {
@@ -89,6 +90,17 @@ export const listingSchema: ModuleSchema = {
            primary key (listing_id, ref)
          )`,
                 'create index on listing_search_busy (listing_id, date_from, date_to)',
+            ),
+        },
+        {
+            name: '004_search_min_nights',
+            up: statements(
+                'alter table listing_search add column min_nights integer',
+                // The cards that exist by now get the minimum from the listings of this same module.
+                `update listing_search s
+           set min_nights = (l.data #>> '{offer,minNights}')::integer
+           from listing_listings l
+           where l.id = s.id`,
             ),
         },
     ],

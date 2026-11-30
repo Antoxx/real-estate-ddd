@@ -1,6 +1,6 @@
 import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/in_memory.ts';
 import { conflict } from '../../../../../shared/kernel/errors.ts';
-import { overlaps } from '../../../../../shared/kernel/dates.ts';
+import { nights, overlaps } from '../../../../../shared/kernel/dates.ts';
 import type { BusyDates, ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
 
@@ -57,6 +57,7 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): {
                 const isFree = (card: ListingCard) =>
                     !stay ||
                     (card.offerType === 'short_term_rent' &&
+                        (card.minNights ?? 0) <= nights(stay) &&
                         busy.find((row) => row.listingId === card.id && overlaps(row.range, stay)).length === 0);
                 const matched = cards
                     .find(
