@@ -214,9 +214,18 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 address: { city, street: ADDRESS.street },
             });
 
-            const page = await search('&limit=1&offset=1');
+            // Page by page: the cursor of one page asks for the next; the last page has none.
+            const first = await search('&limit=1');
+            expect(first).toMatchObject({ total: 3, items: [{ id: cheap }] });
+            const page = await search(`&limit=1&after=${first.nextCursor}`);
             expect(page.total).toBe(3);
             expect(page.items.map((item: { id: string }) => item.id)).toEqual([middle]);
+            const last = await search(`&limit=1&after=${page.nextCursor}`);
+            expect(last).toMatchObject({ items: [{ id: dear }], nextCursor: null });
+            expect(all.nextCursor).toBeNull();
+            await call('get', `/listings?city=${city}&after=not-a-cursor`, undefined, undefined, 400);
+            const gone = await call('get', `/listings?city=${city}&offset=1`, undefined, undefined, 400);
+            expect(gone.error.message).toContain('offset is gone');
             expect((await search('&currency=RUB&max_price=200')).total).toBe(2);
             expect((await search('&currency=USD')).total).toBe(0);
             // A price cap without a currency is not an amount of money.

@@ -14,9 +14,11 @@ import {
     snapshotFields,
 } from '../../../../../shared/infra/http/http.ts';
 import { dateRange } from '../../../../../shared/kernel/dates.ts';
+import { DomainError } from '../../../../../shared/kernel/errors.ts';
 import { asId } from '../../../../../shared/kernel/ids.ts';
 import type { Money } from '../../../../../shared/kernel/money.ts';
 import type { ListingUseCases } from '../../../application/index.ts';
+import { decodeCursor, encodeCursor } from './cursor.ts';
 import type { ListingSearchResult } from '../../../application/ports.ts';
 import type { ListingSnapshot } from '../../../domain/listing.ts';
 
@@ -48,6 +50,9 @@ const listingSchema = z
         status: z.enum(['draft', 'published', 'suspended', 'closed']),
     })
     .meta({ id: 'Listing' }) satisfies z.ZodType<ListingSnapshot>;
+/** A page of results as the client gets it: the place of the next page is an opaque cursor. */
+type SearchPage = Pick<ListingSearchResult, 'items' | 'total'> & { nextCursor: string | null };
+
 const searchResultSchema = z
     .strictObject({
         items: z.array(
@@ -67,8 +72,9 @@ const searchResultSchema = z
             }),
         ),
         total: z.number().int(),
+        nextCursor: z.string().nullable(),
     })
-    .meta({ id: 'ListingSearchResult' }) satisfies z.ZodType<ListingSearchResult>;
+    .meta({ id: 'ListingSearchResult' }) satisfies z.ZodType<SearchPage>;
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 
@@ -86,7 +92,7 @@ const searchSchema = z
         available_from: dateSchema.optional(),
         available_to: dateSchema.optional(),
         limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
-        offset: z.coerce.number().int().nonnegative().default(0),
+        after: z.string().min(1).optional(),
     })
     .refine((query) => !query.available_from === !query.available_to, {
         message: 'available_from and available_to go together',
@@ -108,7 +114,7 @@ const searchSchema = z
                 : undefined,
         city: query.city,
         limit: query.limit,
-        offset: query.offset,
+        after: query.after === undefined ? undefined : decodeCursor(query.after),
     }));
 
 /** HTTP routes of the context: parses the request, calls a use case, sends the result. */
@@ -134,7 +140,17 @@ export function listingRouter(useCases: ListingUseCases): Router {
             response: searchResultSchema,
         },
         async (req, res) => {
-            res.json(await useCases.searchListings(parse(searchSchema, req.query)));
+            if ('offset' in req.query) {
+                // Ignoring it would quietly serve the first page again and again.
+                throw new DomainError(
+                    'validation',
+                    'invalid_request',
+                    'offset is gone: pass the nextCursor of a page as `after` to get the next one',
+                );
+            }
+            const { items, total, next } = await useCases.searchListings(parse(searchSchema, req.query));
+            const page: SearchPage = { items, total, nextCursor: next && encodeCursor(next) };
+            res.json(page);
         },
     );
     api.get('/listings/:id', { summary: 'Get a listing', auth: 'none', response: listingSchema }, async (req, res) => {

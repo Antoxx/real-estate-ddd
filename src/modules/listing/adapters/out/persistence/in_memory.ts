@@ -4,7 +4,10 @@ import { nights, overlaps } from '../../../../../shared/kernel/dates.ts';
 import type { BusyDates, ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
 
-/** Currency codes are plain upper-case ASCII: the order of the characters is the order of the codes. */
+/**
+ * The order of the characters, not of a locale: the same order PostgreSQL gives with the "C"
+ * collation, so a place in the results means the same in both adapters.
+ */
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Repositories and the search read model of the context, kept in memory. */
@@ -78,11 +81,26 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): {
                         (a, b) =>
                             byCode(a.price.currency, b.price.currency) ||
                             a.price.amount - b.price.amount ||
-                            a.id.localeCompare(b.id),
+                            byCode(a.id, b.id),
                     );
+                const { after } = criteria;
+                const rest = after
+                    ? matched.filter(
+                          (card) =>
+                              (byCode(card.price.currency, after.currency) ||
+                                  card.price.amount - after.amount ||
+                                  byCode(card.id, after.id)) > 0,
+                      )
+                    : matched;
+                const items = rest.slice(0, criteria.limit);
+                const last = items.at(-1);
                 return {
-                    items: matched.slice(criteria.offset, criteria.offset + criteria.limit),
+                    items,
                     total: matched.length,
+                    next:
+                        last && rest.length > items.length
+                            ? { currency: last.price.currency, amount: last.price.amount, id: last.id }
+                            : null,
                 };
             },
         },

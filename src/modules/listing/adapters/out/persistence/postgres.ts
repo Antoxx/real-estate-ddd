@@ -10,6 +10,8 @@ const TABLE = 'listing_listings';
 const SEARCH = 'listing_search';
 const BUSY = 'listing_search_busy';
 
+type SearchRow = ListingTables['listing_search'];
+
 /** Repositories and the search read model of the context, kept in PostgreSQL. */
 export function postgresListingPersistence(pg: PostgresContext): {
     listings: ListingRepository;
@@ -126,35 +128,53 @@ export function postgresListingPersistence(pg: PostgresContext): {
                 if (criteria.city) {
                     query = query.where(sql<string>`lower(city)`, '=', criteria.city.toLowerCase());
                 }
-                const [rows, count] = await Promise.all([
-                    query
-                        .selectAll()
-                        // Amounts compare within a currency only, so the currency goes first.
-                        .orderBy(sql`price_currency collate "C"`)
-                        .orderBy('price_amount')
-                        .orderBy('id')
-                        .limit(criteria.limit)
-                        .offset(criteria.offset)
-                        .execute(),
-                    query.select(sql<string>`count(*)`.as('total')).executeTakeFirstOrThrow(),
-                ]);
+                const matched = query.selectAll();
+                const { after, limit } = criteria;
+                // Row comparison: "later in the order" as one condition instead of three nested ones.
+                const fromPlace = after
+                    ? sql`where (m.price_currency collate "C", m.price_amount, m.id collate "C")
+                               > (${after.currency}::text collate "C", ${after.amount}::bigint, ${after.id}::text collate "C")`
+                    : sql``;
+                // One statement, so the total and the page come from one snapshot of the data. The price
+                // of an exact total is a pass over everything that matches, on every page.
+                // One row more than asked for tells whether there is a next page.
+                const { rows } = await sql<{ total: string; page: SearchRow[] }>`
+                    with matched as (${matched}),
+                         page as (
+                             select * from matched m ${fromPlace}
+                             order by m.price_currency collate "C", m.price_amount, m.id collate "C"
+                             limit ${limit + 1}
+                         )
+                    select (select count(*) from matched) as total,
+                           coalesce(
+                               (select json_agg(p order by p.price_currency collate "C", p.price_amount, p.id collate "C")
+                                from page p),
+                               '[]'::json
+                           ) as page
+                `.execute(db());
+                const { total, page } = rows[0]!;
+                const items = page.slice(0, limit).map((row): ListingCard => ({
+                    id: row.id as ListingCard['id'],
+                    propertyId: row.property_id as ListingCard['propertyId'],
+                    propertyKind: row.property_kind as ListingCard['propertyKind'],
+                    offerType: row.offer_type as ListingCard['offerType'],
+                    price: { amount: Number(row.price_amount), currency: row.price_currency },
+                    address: {
+                        country: row.country,
+                        city: row.city,
+                        street: row.street,
+                        building: row.building,
+                    },
+                    minNights: row.min_nights,
+                }));
+                const last = items.at(-1);
                 return {
-                    items: rows.map((row): ListingCard => ({
-                        id: row.id as ListingCard['id'],
-                        propertyId: row.property_id as ListingCard['propertyId'],
-                        propertyKind: row.property_kind as ListingCard['propertyKind'],
-                        offerType: row.offer_type as ListingCard['offerType'],
-                        // node-postgres returns bigint as a string.
-                        price: { amount: Number(row.price_amount), currency: row.price_currency },
-                        address: {
-                            country: row.country,
-                            city: row.city,
-                            street: row.street,
-                            building: row.building,
-                        },
-                        minNights: row.min_nights,
-                    })),
-                    total: Number(count.total),
+                    items,
+                    total: Number(total),
+                    next:
+                        last && page.length > limit
+                            ? { currency: last.price.currency, amount: last.price.amount, id: last.id }
+                            : null,
                 };
             },
         },

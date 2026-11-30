@@ -42,13 +42,27 @@ export type ListingSearchCriteria = {
     /** Only short-term listings that take a stay of this length and have every night of it free. */
     stay?: DateRange;
     limit: number;
-    offset: number;
+    /** The page starts right after this place in the order of results; from the beginning when absent. */
+    after?: SearchPosition;
+};
+
+/**
+ * A place in the order of results: the sort key of a listing. Results are ordered by currency,
+ * then by amount, then by id, so these three name a place exactly, whatever is added or removed
+ * around it.
+ */
+export type SearchPosition = {
+    currency: string;
+    amount: number;
+    id: ListingId;
 };
 
 export type ListingSearchResult = {
     items: ListingCard[];
-    /** How many listings match the criteria, whatever the page. */
+    /** How many listings match the criteria, whatever the page; counted together with the page. */
     total: number;
+    /** Where the next page starts; null when this page is the last one. */
+    next: SearchPosition | null;
 };
 
 /** Dates of a listing that are not free, under the reference of whatever took them. */

@@ -101,7 +101,7 @@ persistenceContract(
                     minNights: offerType === 'short_term_rent' ? 1 : null,
                 });
             const search = async (city: string, criteria: Partial<ListingSearchCriteria> = {}) =>
-                index().search({ city, limit: 20, offset: 0, ...criteria });
+                index().search({ city, limit: 20, ...criteria });
             const prices = async (city: string, criteria: Partial<ListingSearchCriteria> = {}) =>
                 (await search(city, criteria)).items.map((card) => card.price.amount);
 
@@ -123,7 +123,7 @@ persistenceContract(
                 await index().remove(card.id);
                 await index().remove(card.id);
 
-                expect(await search(city)).toEqual({ items: [], total: 0 });
+                expect(await search(city)).toEqual({ items: [], total: 0, next: null });
             });
 
             it('orders by price, then by id, and pages without losing the total', async () => {
@@ -138,11 +138,73 @@ persistenceContract(
                 const all = await search(city);
                 expect(all.items.map((item) => item.price.amount)).toEqual([100, 200, 200, 300]);
                 expect(all.items.slice(1, 3).map((item) => item.id)).toEqual(['a-id', 'b-id']);
-                expect(await search(city, { limit: 2, offset: 1 })).toMatchObject({ total: 4 });
-                expect(await prices(city, { limit: 2, offset: 1 })).toEqual([200, 200]);
-                expect(await prices(city, { limit: 2, offset: 4 })).toEqual([]);
+                // Page by page: each page says where the next one starts, the last one says there is none.
+                const first = await search(city, { limit: 3 });
+                expect(first.items.map((item) => item.price.amount)).toEqual([100, 200, 200]);
+                expect(first).toMatchObject({ total: 4, next: { currency: 'RUB', amount: 200, id: 'b-id' } });
+                const second = await search(city, { limit: 3, after: first.next! });
+                expect(second.items.map((item) => item.price.amount)).toEqual([300]);
+                expect(second).toMatchObject({ total: 4, next: null });
+                // The place between two listings of one price is told apart by id.
+                const afterA = { currency: 'RUB', amount: 200, id: 'a-id' as ListingId };
+                expect((await search(city, { after: afterA })).items.map((item) => item.id).slice(0, 1)).toEqual([
+                    'b-id',
+                ]);
+                // A page that ends exactly at the end has no next one.
+                expect((await search(city, { limit: 4 })).next).toBeNull();
                 await index().remove('a-id' as ListingId);
                 await index().remove('b-id' as ListingId);
+            });
+
+            it('does not repeat or skip a listing when the results change between two pages', async () => {
+                const city = newId();
+                const card = cardsIn(city);
+                const cards = [card(100), card(200), card(300), card(400)];
+                for (const put of cards) {
+                    await index().put(put);
+                }
+                const first = await search(city, { limit: 2 });
+                expect(first.items.map((item) => item.price.amount)).toEqual([100, 200]);
+
+                // Between the pages: a listing from the first page goes away, a cheaper one appears.
+                // With an offset the second page would now start one listing too late or too early.
+                await index().remove(cards[0]!.id);
+                await index().put(card(50));
+                await index().put(card(250));
+
+                const second = await search(city, { limit: 2, after: first.next! });
+                expect(second.items.map((item) => item.price.amount)).toEqual([250, 300]);
+                const third = await search(city, { limit: 2, after: second.next! });
+                expect(third.items.map((item) => item.price.amount)).toEqual([400]);
+                expect(third.next).toBeNull();
+            });
+
+            it('pages across currencies, and counts the total whatever the page', async () => {
+                const city = newId();
+                const card = cardsIn(city);
+                const in_ = (currency: string, amount: number) => ({ ...card(amount), price: { amount, currency } });
+                for (const put of [in_('USD', 10), in_('EUR', 500), in_('RUB', 300), in_('EUR', 900)]) {
+                    await index().put(put);
+                }
+                const seen: string[] = [];
+                let after: Awaited<ReturnType<typeof search>>['next'] | undefined;
+                do {
+                    const page = await search(city, { limit: 1, after: after ?? undefined });
+                    expect(page.total).toBe(4);
+                    seen.push(...page.items.map((item) => `${item.price.amount} ${item.price.currency}`));
+                    after = page.next;
+                } while (after);
+
+                expect(seen).toEqual(['500 EUR', '900 EUR', '300 RUB', '10 USD']);
+            });
+
+            it('answers an empty page past the end, with the total still counted', async () => {
+                const city = newId();
+                await index().put(cardsIn(city)(100));
+
+                const past = await search(city, { after: { currency: 'ZZZ', amount: 0, id: 'x' as ListingId } });
+
+                expect(past).toEqual({ items: [], total: 1, next: null });
             });
 
             it('filters by offer type, kind of property, top price and city, ignoring the case of the city', async () => {
