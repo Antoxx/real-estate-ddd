@@ -103,5 +103,10 @@ export const listingSchema: ModuleSchema = {
            where l.id = s.id`,
             ),
         },
+        {
+            name: '005_search_by_currency',
+            // Search filters and sorts by currency first; the amount means nothing without it.
+            up: statements('create index on listing_search (price_currency, price_amount)'),
+        },
     ],
 };

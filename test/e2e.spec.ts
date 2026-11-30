@@ -187,7 +187,7 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             await call('post', `/listings/${id}/publish`, agent, undefined, 403);
             await call('post', `/listings/${id}/publish`, owner);
 
-            const found = await call('get', '/listings?offer_type=sale&max_price=1200000000');
+            const found = await call('get', '/listings?offer_type=sale&currency=RUB&max_price=1200000000');
             expect(found.items.map((item: { id: string }) => item.id)).toContain(id);
         });
 
@@ -217,7 +217,12 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             const page = await search('&limit=1&offset=1');
             expect(page.total).toBe(3);
             expect(page.items.map((item: { id: string }) => item.id)).toEqual([middle]);
-            expect((await search('&max_price=200')).total).toBe(2);
+            expect((await search('&currency=RUB&max_price=200')).total).toBe(2);
+            expect((await search('&currency=USD')).total).toBe(0);
+            // A price cap without a currency is not an amount of money.
+            const refused = await call('get', `/listings?city=${city}&max_price=200`, undefined, undefined, 400);
+            expect(refused.error.message).toContain('needs currency');
+            await call('get', `/listings?city=${city}&currency=rub`, undefined, undefined, 400);
             expect((await search('&offer_type=short_term_rent')).total).toBe(0);
             await call('get', '/listings?limit=1000', undefined, undefined, 400);
 

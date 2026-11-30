@@ -4,6 +4,9 @@ import { nights, overlaps } from '../../../../../shared/kernel/dates.ts';
 import type { BusyDates, ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
 
+/** Currency codes are plain upper-case ASCII: the order of the characters is the order of the codes. */
+const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 /** Repositories and the search read model of the context, kept in memory. */
 export function inMemoryListingPersistence(db: InMemoryDatabase): {
     listings: ListingRepository;
@@ -53,6 +56,7 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): {
             markFree: async (listingId, ref) => busy.remove(busyId(listingId, ref)),
             search: async (criteria) => {
                 const city = criteria.city?.toLowerCase();
+                const currency = criteria.maxPrice?.currency ?? criteria.currency;
                 const { stay } = criteria;
                 const isFree = (card: ListingCard) =>
                     !stay ||
@@ -64,11 +68,18 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): {
                         (card) =>
                             (!criteria.offerType || card.offerType === criteria.offerType) &&
                             (!criteria.propertyKind || card.propertyKind === criteria.propertyKind) &&
-                            (criteria.maxPrice === undefined || card.price.amount <= criteria.maxPrice) &&
+                            (!currency || card.price.currency === currency) &&
+                            (!criteria.maxPrice || card.price.amount <= criteria.maxPrice.amount) &&
                             (!city || card.address.city.toLowerCase() === city) &&
                             isFree(card),
                     )
-                    .sort((a, b) => a.price.amount - b.price.amount || a.id.localeCompare(b.id));
+                    // Amounts compare within a currency only, so the currency goes first.
+                    .sort(
+                        (a, b) =>
+                            byCode(a.price.currency, b.price.currency) ||
+                            a.price.amount - b.price.amount ||
+                            a.id.localeCompare(b.id),
+                    );
                 return {
                     items: matched.slice(criteria.offset, criteria.offset + criteria.limit),
                     total: matched.length,

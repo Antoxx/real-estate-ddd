@@ -734,7 +734,7 @@
         }
       },
       "get": {
-        "summary": "Search published listings, cheapest first. With dates: short-term listings free for the stay",
+        "summary": "Search published listings, by currency and then cheapest first. With dates: short-term listings free for the stay",
         "tags": [
           "Listings"
         ],
@@ -766,6 +766,15 @@
                 "garage",
                 "commercial"
               ]
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
             }
           },
           {

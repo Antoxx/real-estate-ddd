@@ -116,8 +116,12 @@ export function postgresListingPersistence(pg: PostgresContext): {
                 if (criteria.propertyKind) {
                     query = query.where('property_kind', '=', criteria.propertyKind);
                 }
-                if (criteria.maxPrice !== undefined) {
-                    query = query.where('price_amount', '<=', criteria.maxPrice);
+                const currency = criteria.maxPrice?.currency ?? criteria.currency;
+                if (currency) {
+                    query = query.where('price_currency', '=', currency);
+                }
+                if (criteria.maxPrice) {
+                    query = query.where('price_amount', '<=', criteria.maxPrice.amount);
                 }
                 if (criteria.city) {
                     query = query.where(sql<string>`lower(city)`, '=', criteria.city.toLowerCase());
@@ -125,6 +129,8 @@ export function postgresListingPersistence(pg: PostgresContext): {
                 const [rows, count] = await Promise.all([
                     query
                         .selectAll()
+                        // Amounts compare within a currency only, so the currency goes first.
+                        .orderBy(sql`price_currency collate "C"`)
                         .orderBy('price_amount')
                         .orderBy('id')
                         .limit(criteria.limit)

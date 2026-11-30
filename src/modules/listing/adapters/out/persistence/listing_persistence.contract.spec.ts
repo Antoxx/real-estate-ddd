@@ -154,9 +154,29 @@ persistenceContract(
 
                 expect(await prices(city, { offerType: 'sale' })).toEqual([100, 300]);
                 expect(await prices(city, { propertyKind: 'house' })).toEqual([300]);
-                expect(await prices(city, { maxPrice: 200 })).toEqual([100, 200]);
+                expect(await prices(city, { maxPrice: RUB(200) })).toEqual([100, 200]);
                 expect(await prices(city.toUpperCase())).toEqual([100, 200, 300]);
                 expect(await prices(`${city}x`)).toEqual([]);
+            });
+
+            it('compares prices within a currency only', async () => {
+                const city = newId();
+                const card = cardsIn(city);
+                const in_ = (currency: string, amount: number) => ({ ...card(amount), price: { amount, currency } });
+                for (const put of [in_('USD', 70), in_('RUB', 500), in_('EUR', 90), in_('RUB', 300), in_('USD', 20)]) {
+                    await index().put(put);
+                }
+                const found = async (criteria: Partial<ListingSearchCriteria> = {}) =>
+                    (await search(city, criteria)).items.map((item) => `${item.price.amount} ${item.price.currency}`);
+
+                // Without a currency the listings are grouped by it: 70 USD is not "cheaper" than 300 RUB.
+                expect(await found()).toEqual(['90 EUR', '300 RUB', '500 RUB', '20 USD', '70 USD']);
+                expect(await found({ currency: 'RUB' })).toEqual(['300 RUB', '500 RUB']);
+                expect(await found({ currency: 'GBP' })).toEqual([]);
+                // A cap is money: 100 USD leaves out the roubles however few they are.
+                expect(await found({ maxPrice: { amount: 100, currency: 'USD' } })).toEqual(['20 USD', '70 USD']);
+                expect(await found({ maxPrice: RUB(300) })).toEqual(['300 RUB']);
+                expect((await search(city, { maxPrice: RUB(300) })).total).toBe(1);
             });
 
             it('with a stay, returns short-term listings whose busy dates do not overlap it', async () => {

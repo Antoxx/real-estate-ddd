@@ -33,7 +33,10 @@ export type PropertyAddress = {
 export type ListingSearchCriteria = {
     offerType?: OfferType;
     propertyKind?: PropertyKind;
-    maxPrice?: number;
+    /** Only listings priced in this currency. */
+    currency?: string;
+    /** A price cap. It is an amount of money, so it has a currency: only listings priced in it match. */
+    maxPrice?: Money;
     /** Matched as a whole, ignoring case. */
     city?: string;
     /** Only short-term listings that take a stay of this length and have every night of it free. */

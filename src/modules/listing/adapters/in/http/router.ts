@@ -77,6 +77,10 @@ const searchSchema = z
     .object({
         offer_type: offerTypeSchema.optional(),
         property_kind: propertyKindSchema.optional(),
+        currency: z
+            .string()
+            .regex(/^[A-Z]{3}$/)
+            .optional(),
         max_price: z.coerce.number().int().nonnegative().optional(),
         city: z.string().trim().min(1).optional(),
         available_from: dateSchema.optional(),
@@ -87,6 +91,9 @@ const searchSchema = z
     .refine((query) => !query.available_from === !query.available_to, {
         message: 'available_from and available_to go together',
     })
+    .refine((query) => query.max_price === undefined || query.currency !== undefined, {
+        message: 'max_price is an amount of money: it needs currency',
+    })
     .transform((query) => ({
         stay:
             query.available_from && query.available_to
@@ -94,7 +101,11 @@ const searchSchema = z
                 : undefined,
         offerType: query.offer_type,
         propertyKind: query.property_kind,
-        maxPrice: query.max_price,
+        currency: query.currency,
+        maxPrice:
+            query.max_price !== undefined && query.currency
+                ? { amount: query.max_price, currency: query.currency }
+                : undefined,
         city: query.city,
         limit: query.limit,
         offset: query.offset,
@@ -116,7 +127,8 @@ export function listingRouter(useCases: ListingUseCases): Router {
     api.get(
         '/listings',
         {
-            summary: 'Search published listings, cheapest first. With dates: short-term listings free for the stay',
+            summary:
+                'Search published listings, by currency and then cheapest first. With dates: short-term listings free for the stay',
             auth: 'none',
             query: searchSchema,
             response: searchResultSchema,
