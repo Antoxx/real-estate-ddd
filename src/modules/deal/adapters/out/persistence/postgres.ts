@@ -1,4 +1,5 @@
-import type { PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
+import { conflict } from '../../../../../shared/kernel/errors.ts';
+import { isUniqueViolation, type PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
 import type { DealRepository } from '../../../application/ports.ts';
 import { Deal, type DealSnapshot } from '../../../domain/deal.ts';
 
@@ -9,7 +10,20 @@ export function postgresDealPersistence(pg: PostgresContext): { deals: DealRepos
     const restore = (row: { data: unknown }) => Deal.restore(row.data as DealSnapshot);
     return {
         deals: {
-            save: (deal) => pg.save(TABLE, deal, deal.toSnapshot(), { listing_id: deal.listingId }),
+            save: async (deal) => {
+                try {
+                    await pg.save(TABLE, deal, deal.toSnapshot(), {
+                        listing_id: deal.listingId,
+                        status: deal.status,
+                    });
+                } catch (error) {
+                    // Two signings at once: the domain service of each saw no rival, the index did.
+                    if (isUniqueViolation(error, 'deal_one_binding_per_listing')) {
+                        throw conflict('listing_taken', 'Another deal for this listing is already signed');
+                    }
+                    throw error;
+                }
+            },
             findById: async (id) => {
                 const row = await pg.db.selectFrom(TABLE).select('data').where('id', '=', id).executeTakeFirst();
                 return row ? restore(row) : null;

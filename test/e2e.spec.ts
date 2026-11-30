@@ -306,6 +306,33 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             await call('post', '/listings', owner, { propertyId, offer: shortTerm('instant') }, 403);
         });
 
+        it('lets only one of two applicants sign when both sign at the same moment', async () => {
+            const [owner, first, second] = [await account('owner'), await account('first'), await account('second')];
+            const propertyId = await property(owner);
+            const saleId = await listing(owner, propertyId, { type: 'sale', price: RUB(700_000_000) });
+            const deals = [];
+            for (const applicant of [first, second]) {
+                const deal = await call('post', '/deals', applicant, { listingId: saleId });
+                await call('post', `/deals/${deal.id}/agree`, owner);
+                deals.push({ id: deal.id, applicant });
+            }
+
+            // Over HTTP the two requests rarely overlap, so this only shows the answer a loser gets.
+            // The overlap itself is forced in deal_repository.contract.spec.ts.
+            const answers = await Promise.all(
+                deals.map(({ id, applicant }) =>
+                    request(system.app).post(`/deals/${id}/sign`).set('X-Account-Id', applicant).send(),
+                ),
+            );
+
+            expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+            expect(answers.find((answer) => answer.status === 409)?.body.error.code).toBe('listing_taken');
+            const statuses = await Promise.all(
+                deals.map(async ({ id, applicant }) => (await call('get', `/deals/${id}`, applicant)).status),
+            );
+            expect(statuses.sort()).toEqual(['signed', 'terms_agreed']);
+        });
+
         it('notifies the applicant about the deal after it has committed, and again after a failure', async () => {
             const [owner, buyer] = [await account('owner'), await account('buyer')];
             const propertyId = await property(owner);

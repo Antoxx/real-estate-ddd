@@ -123,6 +123,22 @@ const MIGRATIONS: Record<string, Migration> = {
             }
         },
     },
+    '005_deal_one_binding_per_listing': {
+        async up(db: Kysely<unknown>) {
+            const statements = [
+                'alter table deal_deals add column status text',
+                `update deal_deals set status = data ->> 'status'`,
+                'alter table deal_deals alter column status set not null',
+                // Safety net for the rule "a listing is taken by one deal": two signings at the same
+                // moment both see no rival, and only the database can tell them apart.
+                `create unique index deal_one_binding_per_listing
+           on deal_deals (listing_id) where status in ('signed', 'closed')`,
+            ];
+            for (const statement of statements) {
+                await sql.raw(statement).execute(db);
+            }
+        },
+    },
 };
 
 /** Applies the migrations that have not been applied yet. */

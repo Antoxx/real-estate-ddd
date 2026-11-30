@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
-import type { PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
+import { conflict } from '../../../../../shared/kernel/errors.ts';
+import { isUniqueViolation, type PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
 import type { ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
 
@@ -15,12 +16,24 @@ export function postgresListingPersistence(pg: PostgresContext): {
     const restore = (row: { data: unknown }) => Listing.restore(row.data as ListingSnapshot);
     return {
         listings: {
-            save: (listing) =>
-                pg.save(TABLE, listing, listing.toSnapshot(), {
-                    property_id: listing.propertyId,
-                    offer_type: listing.offer.type,
-                    status: listing.status,
-                }),
+            save: async (listing) => {
+                try {
+                    await pg.save(TABLE, listing, listing.toSnapshot(), {
+                        property_id: listing.propertyId,
+                        offer_type: listing.offer.type,
+                        status: listing.status,
+                    });
+                } catch (error) {
+                    // Two listings created at once: the domain service of each saw no other, the index did.
+                    if (isUniqueViolation(error, 'listing_one_active_per_offer')) {
+                        throw conflict(
+                            'duplicate_listing',
+                            `The property already has an active ${listing.offer.type} listing`,
+                        );
+                    }
+                    throw error;
+                }
+            },
             findById: async (id) => {
                 const row = await pg.db.selectFrom(TABLE).select('data').where('id', '=', id).executeTakeFirst();
                 return row ? restore(row) : null;

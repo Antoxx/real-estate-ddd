@@ -356,7 +356,9 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 
 **Сделка.** `Deal` один для покупки и аренды, различаются условия (`DealTerms`).
 Состояния: `applied` → `terms_agreed` → `signed` → `closed`; до подписания любая сторона может выйти
-(`cancelled` — заявитель, `rejected` — сторона владельца).
+(`cancelled` — заявитель, `rejected` — сторона владельца). По объявлению можно подписать только
+одну сделку: это проверяет доменный сервис `signExclusively`, а от одновременного подписания
+страхует частичный уникальный индекс в PostgreSQL.
 
 **Сценарии через несколько модулей** идут через события сделки. `Deal` записывает `deal.signed` и
 `deal.closed`, а что из этого следует, решает каждый контекст сам:
@@ -455,7 +457,7 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
   `InMemoryDatabase` при ошибке возвращает все таблицы в состояние до начала и выполняет
   транзакции по одной.
 - **Контрактные тесты.** Один набор ожиданий гоняется по обоим адаптерам
-  (`calendar_repository.contract.spec.ts`), сквозные сценарии — тоже (`test/e2e.spec.ts`).
+  (`calendar_repository.contract.spec.ts`, `deal_repository.contract.spec.ts`), сквозные сценарии — тоже (`test/e2e.spec.ts`).
 
 ## Логи
 
@@ -488,7 +490,8 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 - Кроме поиска объявлений, use cases возвращают снимки агрегатов как DTO.
 - Просроченное удержание занимает даты в поиске, пока его не уберёт таймер (`HOLD_SWEEP_SEC`).
 - Команды пересборки read-модели нет: её наполняет миграция, дальше — события.
-- Контрактный тест написан только для `CalendarRepository`.
+- Контрактные тесты написаны для `CalendarRepository`, `DealRepository` и outbox; остальные адаптеры
+  проверяются сквозными сценариями.
 
 ## Куда расти
 

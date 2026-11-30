@@ -58,8 +58,14 @@ export type Database = {
     };
     booking_calendars: Doc;
     booking_bookings: Doc & { listing_id: string; status: string; hold_expires_at: Date | null };
-    deal_deals: Doc & { listing_id: string };
+    deal_deals: Doc & { listing_id: string; status: string };
 };
+
+/** Whether the error is PostgreSQL refusing a row because of the given unique index. */
+export function isUniqueViolation(error: unknown, index: string): boolean {
+    const { code, constraint } = error as { code?: string; constraint?: string };
+    return code === '23505' && constraint === index;
+}
 
 /**
  * The connection the repositories use. Inside `run` it is the open transaction,
