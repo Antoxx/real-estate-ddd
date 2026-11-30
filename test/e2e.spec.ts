@@ -31,6 +31,7 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 clock,
                 logger: silentLogger,
                 outboxRetryDelaySec: 30,
+                leaseSigningTimeoutMin: 10,
             });
         });
         afterAll(() => persistence.close());
@@ -363,40 +364,33 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             clock.time = startedAt;
         });
 
-        it('does not notify about a signing that a synchronous subscriber refused', async () => {
+        const LEASE_OFFER = {
+            type: 'long_term_rent',
+            monthlyRent: RUB(8_000_000),
+            deposit: RUB(8_000_000),
+            minTermMonths: 6,
+        };
+        /** A property offered both for a lease and by the night, and a lease deal with agreed terms. */
+        const leaseCase = async (startDate = '2030-04-01') => {
             const [owner, guest, tenant] = [await account('owner'), await account('guest'), await account('tenant')];
             const propertyId = await property(owner);
-            const leaseListing = await listing(owner, propertyId, {
-                type: 'long_term_rent',
-                monthlyRent: RUB(8_000_000),
-                deposit: RUB(8_000_000),
-                minTermMonths: 6,
-            });
+            const leaseListing = await listing(owner, propertyId, LEASE_OFFER);
             const rentId = await listing(owner, propertyId, shortTerm('instant'));
-            await book(guest, rentId, '2030-04-10', '2030-04-14');
             const deal = await call('post', '/deals', tenant, {
                 listingId: leaseListing,
-                lease: { startDate: '2030-04-01', months: 12 },
+                lease: { startDate, months: 12 },
             });
             await call('post', `/deals/${deal.id}/agree`, owner);
+            const dealNow = () => call('get', `/deals/${deal.id}`, tenant);
+            const told = () =>
+                system.notifier.sent.filter((sent) => sent.subject === deal.id).map((sent) => sent.template);
+            return { owner, guest, tenant, propertyId, leaseListing, rentId, dealId: deal.id as string, dealNow, told };
+        };
+        const statusOf = async (listingId: string) => (await call('get', `/listings/${listingId}`)).status;
 
-            await call('post', `/deals/${deal.id}/sign`, tenant, undefined, 409);
-            await system.outbox.drain();
-
-            expect(system.notifier.sent.filter((sent) => sent.subject === deal.id)).toEqual([]);
-        });
-
-        it('does not let a lease be signed over a guest stay, and takes the property off short-term rent after', async () => {
-            const [owner, guest, tenant] = [await account('owner'), await account('guest'), await account('tenant')];
-            const propertyId = await property(owner);
-            const leaseListing = await listing(owner, propertyId, {
-                type: 'long_term_rent',
-                monthlyRent: RUB(8_000_000),
-                deposit: RUB(8_000_000),
-                minTermMonths: 6,
-            });
-            const rentId = await listing(owner, propertyId, shortTerm('instant'));
-            const stay = await book(guest, rentId, '2030-04-10', '2030-04-14');
+        it('refuses a lease that is too short for the listing', async () => {
+            const [owner, tenant] = [await account('owner'), await account('tenant')];
+            const leaseListing = await listing(owner, await property(owner), LEASE_OFFER);
 
             const tooShort = await call(
                 'post',
@@ -405,24 +399,26 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 { listingId: leaseListing, lease: { startDate: '2030-04-01', months: 3 } },
                 400,
             );
+
             expect(tooShort.error.code).toBe('lease_too_short');
-            const deal = await call('post', '/deals', tenant, {
-                listingId: leaseListing,
-                lease: { startDate: '2030-04-01', months: 12 },
-            });
-            await call('post', `/deals/${deal.id}/agree`, owner);
+        });
 
-            const blocked = await call('post', `/deals/${deal.id}/sign`, tenant, undefined, 409);
-            expect(blocked.error.code).toBe('dates_unavailable');
-            // The refusal came from a subscriber, after others had reacted: everything is rolled back.
-            expect((await call('get', `/deals/${deal.id}`, tenant)).status).toBe('terms_agreed');
-            expect((await call('get', `/listings/${leaseListing}`)).status).toBe('published');
-            expect((await call('get', `/listings/${rentId}`)).status).toBe('published');
+        it('signs a lease in two steps: the deal waits until the dates of its term are reserved', async () => {
+            const { owner, guest, tenant, leaseListing, rentId, dealId, dealNow, told } = await leaseCase();
+            await system.outbox.drain();
 
-            await call('post', `/bookings/${stay.id}/cancel`, guest);
-            await call('post', `/deals/${deal.id}/sign`, tenant);
-            expect((await call('get', `/listings/${leaseListing}`)).status).toBe('closed');
-            expect((await call('get', `/listings/${rentId}`)).status).toBe('suspended');
+            const answer = await call('post', `/deals/${dealId}/sign`, tenant);
+
+            // The request has committed, and nothing else has happened yet.
+            expect(answer.status).toBe('signing');
+            expect([await statusOf(leaseListing), await statusOf(rentId)]).toEqual(['published', 'published']);
+            await call('post', `/deals/${dealId}/close`, owner, undefined, 409);
+
+            await system.outbox.drain();
+
+            expect((await dealNow()).status).toBe('signed');
+            expect([await statusOf(leaseListing), await statusOf(rentId)]).toEqual(['closed', 'suspended']);
+            expect(told()).toEqual(['deal_signed']);
             // The lease term is busy in search too: the listing would not match even if it were resumed.
             await call('post', `/listings/${rentId}/publish`, owner);
             const duringLease = await call(
@@ -430,9 +426,71 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 '/listings?limit=100&available_from=2030-06-01&available_to=2030-06-05',
             );
             expect(duringLease.items.map((item: { id: string }) => item.id)).not.toContain(rentId);
-            await call('post', `/listings/${rentId}/suspend`, owner);
             const refused = await book(guest, rentId, '2030-05-01', '2030-05-05', 409);
-            expect(refused.error.code).toBe('listing_not_bookable');
+            expect(refused.error.code).toBe('dates_unavailable');
+        });
+
+        it('takes a lease back to agreed terms when a guest holds dates inside its term', async () => {
+            const { guest, tenant, leaseListing, rentId, dealId, dealNow, told } = await leaseCase();
+            const stay = await book(guest, rentId, '2030-04-10', '2030-04-14');
+            await system.outbox.drain();
+
+            expect((await call('post', `/deals/${dealId}/sign`, tenant)).status).toBe('signing');
+            await system.outbox.drain();
+
+            // Not an error of the request: it had succeeded. The deal itself tells what happened.
+            expect(await dealNow()).toMatchObject({ status: 'terms_agreed', signingFailure: 'dates_unavailable' });
+            expect([await statusOf(leaseListing), await statusOf(rentId)]).toEqual(['published', 'published']);
+            expect(told()).toEqual(['deal_signing_failed']);
+            expect((await call('get', `/bookings/${stay.id}`, guest)).status).toBe('confirmed');
+
+            await call('post', `/bookings/${stay.id}/cancel`, guest);
+            await call('post', `/deals/${dealId}/sign`, tenant);
+            await system.outbox.drain();
+
+            expect(await dealNow()).toMatchObject({ status: 'signed', signingFailure: null });
+            expect(told()).toEqual(['deal_signing_failed', 'deal_signed']);
+        });
+
+        it('keeps the listing for the lease that is being signed', async () => {
+            const { owner, tenant, leaseListing, dealId } = await leaseCase();
+            const rival = await account('rival');
+            const rivalDeal = await call('post', '/deals', rival, {
+                listingId: leaseListing,
+                lease: { startDate: '2031-06-01', months: 12 },
+            });
+            await call('post', `/deals/${rivalDeal.id}/agree`, owner);
+
+            await call('post', `/deals/${dealId}/sign`, tenant);
+            const refused = await call('post', `/deals/${rivalDeal.id}/sign`, rival, undefined, 409);
+
+            expect(refused.error.code).toBe('listing_taken');
+            await system.outbox.drain();
+        });
+
+        it('gives a lease up when nobody answers in time, and releases the dates reserved too late', async () => {
+            const { guest, tenant, rentId, dealId, dealNow, told } = await leaseCase('2030-09-01');
+            await system.outbox.drain();
+            const startedAt = clock.time;
+
+            await call('post', `/deals/${dealId}/sign`, tenant);
+            // The answer of the booking context is not delivered: the outbox is not drained.
+            clock.time = new Date(startedAt.getTime() + 9 * 60_000);
+            expect(await system.deal.giveUpStuckSignings()).toBe(0);
+            clock.time = new Date(startedAt.getTime() + 10 * 60_000);
+            expect(await system.deal.giveUpStuckSignings()).toBe(1);
+            expect(await dealNow()).toMatchObject({ status: 'terms_agreed', signingFailure: 'timeout' });
+
+            // Now everything that was waiting is delivered at once: the late reservation, then
+            // its confirmation to a deal that no longer waits. The dates must end up free.
+            await system.outbox.drain();
+            await system.outbox.drain();
+
+            expect((await dealNow()).status).toBe('terms_agreed');
+            expect(told()).toEqual(['deal_signing_failed']);
+            const stay = await book(guest, rentId, '2030-10-01', '2030-10-05');
+            expect(stay.status).toBe('confirmed');
+            clock.time = startedAt;
         });
     });
 }

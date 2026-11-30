@@ -8,9 +8,9 @@ import { assertParty, loadDealFor } from './load.ts';
 /**
  * The applicant signs. From here the listing is taken: no other deal for it can be signed.
  *
- * What a signed deal means for listings and for the short-term calendar is decided by those
- * contexts: they subscribe to `deal.signed`. A subscriber that fails, for example because a
- * guest already holds dates inside the lease term, fails the signing with its own error.
+ * A purchase is signed at once. A lease only starts to be signed: the deal becomes `signing` and
+ * waits for the booking context to reserve the dates of its term. The answer arrives later, as
+ * an event, and is handled in `lease_signing.ts`; the caller sees the outcome in the deal itself.
  */
 export const signDeal =
     (ctx: DealContext) =>
@@ -19,7 +19,7 @@ export const signDeal =
             const { deal, party } = await loadDealFor(ctx, actor, id);
             assertParty(party, 'applicant', 'sign the deal');
 
-            signExclusively(deal, await ctx.deals.findByListing(deal.listingId));
+            signExclusively(deal, await ctx.deals.findByListing(deal.listingId), ctx.clock.now());
 
             await ctx.deals.save(deal);
             await ctx.events.publish(deal.pullEvents());

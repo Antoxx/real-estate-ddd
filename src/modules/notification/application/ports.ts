@@ -3,7 +3,7 @@ import type { AccountId } from '../../../shared/kernel/ids.ts';
 /** What is told to an account. The wording belongs to whoever delivers it. */
 export type Notification = {
     recipientId: AccountId;
-    template: 'deal_signed' | 'deal_closed';
+    template: 'deal_signed' | 'deal_signing_failed' | 'deal_closed';
     /** What the notification is about: the id of the deal. */
     subject: string;
 };

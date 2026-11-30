@@ -293,12 +293,15 @@ export const searchListings =
 | Владелец отклонил заявку | `decideBooking` | `dates_released` |
 | Бронь отменена гостем или владельцем | `cancelBooking` | `dates_released` |
 | Удержание истекло, сработал таймер | `expireStaleHolds` | `dates_released` |
-| Подписана аренда | `blockPropertyForLease` | `dates_taken` на весь срок |
+| Подписывается аренда | `reserveDatesForLease` | `dates_taken` на весь срок |
+| Аренду не удалось подписать | `releaseDatesOfLease` | `dates_released` |
 | Объект продан | `cancelStaysOfSoldProperty` | `dates_released` по каждой брони |
 
-Два последних — второй уровень каскада: `deal.signed` → `booking` блокирует даты →
-`booking.dates_taken` → `listing` помечает их занятыми. Три модуля, одна транзакция, и ни один не
-вызывает другой напрямую.
+Строки про аренду и продажу — второй уровень каскада. При продаже: `deal.closed` → `booking`
+отменяет брони → `booking.dates_released` → `listing` помечает даты свободными; три модуля, одна
+транзакция. При аренде резерв дат — шаг саги и выполняется в отдельной транзакции, но проекция
+внутри неё обновляется так же: `booking.dates_taken` → `listing`. Ни один модуль не вызывает другой
+напрямую.
 
 ### Как устроен запрос
 

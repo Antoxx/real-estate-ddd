@@ -3,7 +3,7 @@ import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/i
 import type { DealRepository } from '../../../application/ports.ts';
 import { Deal, type DealSnapshot } from '../../../domain/deal.ts';
 
-const isBinding = (row: DealSnapshot) => row.status === 'signed' || row.status === 'closed';
+const isBinding = (row: DealSnapshot) => ['signing', 'signed', 'closed'].includes(row.status);
 
 /** Repositories of the context that keep snapshots in memory. */
 export function inMemoryDealPersistence(db: InMemoryDatabase): { deals: DealRepository } {
@@ -25,6 +25,15 @@ export function inMemoryDealPersistence(db: InMemoryDatabase): { deals: DealRepo
                 return row ? Deal.restore(row) : null;
             },
             findByListing: async (listingId) => store.find((row) => row.listingId === listingId).map(Deal.restore),
+            findWaitingSince: async (deadline) =>
+                store
+                    .find(
+                        (row) =>
+                            row.status === 'signing' &&
+                            row.signingStartedAt !== null &&
+                            row.signingStartedAt <= deadline.toISOString(),
+                    )
+                    .map(Deal.restore),
         },
     };
 }

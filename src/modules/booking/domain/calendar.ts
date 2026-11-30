@@ -52,6 +52,11 @@ export class Calendar extends AggregateRoot<ListingId> {
         return !this.#liveEntries(now).some((entry) => overlaps(entry.range, range));
     }
 
+    /** Whether dates are taken under the reference, expired or not. */
+    has(ref: string): boolean {
+        return this.#entries.some((entry) => entry.ref === ref);
+    }
+
     /** Takes the dates or fails with `dates_unavailable`. Expired holds are dropped first. */
     reserve(entry: CalendarEntry, now: Date): void {
         const live = this.#liveEntries(now);

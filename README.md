@@ -47,4 +47,4 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 | `POST /bookings`, `GET /bookings/:id` | Посуточная бронь |
 | `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена |
 | `POST /deals`, `GET /deals/:id` | Заявка на покупку или аренду |
-| `POST /deals/:id/{agree,sign,close,withdraw}` | Ход сделки |
+| `POST /deals/:id/{agree,sign,close,withdraw}` | Ход сделки. Подписание аренды отвечает статусом `signing`; итог (`signed` или возврат в `terms_agreed` с `signingFailure`) виден позже в `GET /deals/:id` |

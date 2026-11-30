@@ -15,12 +15,15 @@ import { actorMiddleware, errorHandler, requestLogMiddleware } from '../shared/i
 import { systemClock } from '../shared/infra/system_clock.ts';
 import type { Persistence } from './persistence.ts';
 
+const DEFAULT_LEASE_SIGNING_TIMEOUT_MIN = 10;
+
 export type AppOptions = {
     persistence: Persistence;
     holdTtlHour: number;
     logger: Logger;
     clock?: Clock;
     outboxRetryDelaySec?: number;
+    leaseSigningTimeoutMin?: number;
 };
 
 /**
@@ -80,6 +83,8 @@ export function buildApp(options: AppOptions) {
         events,
         clock,
         uow,
+        leaseSigningTimeoutMin: options.leaseSigningTimeoutMin ?? DEFAULT_LEASE_SIGNING_TIMEOUT_MIN,
+        logger: logger.with({ module: 'deal' }),
     });
 
     createNotificationModule({ notifier, events });
@@ -93,5 +98,5 @@ export function buildApp(options: AppOptions) {
     }
     app.use(errorHandler(logger));
 
-    return { app, payments, notifier, booking, outbox };
+    return { app, payments, notifier, booking, deal, outbox };
 }

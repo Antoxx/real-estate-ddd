@@ -1,18 +1,27 @@
 import type { EventSubscriber, Logger } from '../../../../../shared/application/ports.ts';
-import type { DealClosed, DealSigned } from '../../../../deal/events.ts';
+import type {
+    DealClosed,
+    LeaseDatesNotNeeded,
+    LeaseSigningFailed,
+    LeaseSigningStarted,
+} from '../../../../deal/events.ts';
 import type { BookingUseCases } from '../../../application/index.ts';
+
+const SUBSCRIBER = 'booking';
 
 /** A driving adapter like the HTTP router, only its trigger is an event of the deal context. */
 export function subscribeToDealEvents(events: EventSubscriber, useCases: BookingUseCases, logger: Logger): void {
-    events.subscribe<DealSigned>('deal.signed', async (event) => {
-        if (event.lease) {
-            await useCases.blockPropertyForLease({
-                propertyId: event.propertyId,
-                range: event.lease,
-                ref: event.dealId,
-            });
-        }
-    });
+    // The lease signing saga: this context reserves the dates in a transaction of its own and
+    // answers with an event, so these subscriptions are asynchronous.
+    events.subscribeAsync<LeaseSigningStarted>(SUBSCRIBER, 'deal.lease_signing_started', (event) =>
+        useCases.reserveDatesForLease({ propertyId: event.propertyId, ref: event.dealId, range: event.lease }),
+    );
+    const release = (event: LeaseSigningFailed | LeaseDatesNotNeeded) =>
+        useCases.releaseDatesOfLease({ propertyId: event.propertyId, ref: event.dealId });
+    events.subscribeAsync<LeaseSigningFailed>(SUBSCRIBER, 'deal.lease_signing_failed', release);
+    events.subscribeAsync<LeaseDatesNotNeeded>(SUBSCRIBER, 'deal.lease_dates_not_needed', release);
+
+    // A sale ends the stays at once, in the transaction of the deal.
     events.subscribe<DealClosed>('deal.closed', async (event) => {
         if (event.kind !== 'purchase') {
             return;

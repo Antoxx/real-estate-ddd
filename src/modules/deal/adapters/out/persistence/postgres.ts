@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { conflict } from '../../../../../shared/kernel/errors.ts';
 import { isUniqueViolation, type PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
 import type { DealRepository } from '../../../application/ports.ts';
@@ -30,6 +31,16 @@ export function postgresDealPersistence(pg: PostgresContext): { deals: DealRepos
             },
             findByListing: async (listingId) => {
                 const rows = await pg.db.selectFrom(TABLE).select('data').where('listing_id', '=', listingId).execute();
+                return rows.map(restore);
+            },
+            findWaitingSince: async (deadline) => {
+                // ISO timestamps in UTC sort as text, so the snapshot field is compared as it is stored.
+                const rows = await pg.db
+                    .selectFrom(TABLE)
+                    .select('data')
+                    .where('status', '=', 'signing')
+                    .where(sql<string>`data ->> 'signingStartedAt'`, '<=', deadline.toISOString())
+                    .execute();
                 return rows.map(restore);
             },
         },

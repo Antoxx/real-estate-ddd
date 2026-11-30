@@ -139,6 +139,22 @@ const MIGRATIONS: Record<string, Migration> = {
             }
         },
     },
+    '006_lease_signing': {
+        async up(db: Kysely<unknown>) {
+            const statements = [
+                // The new fields of the deal snapshot, for the deals that exist by now.
+                `update deal_deals
+           set data = data || '{"signingStartedAt": null, "signingFailure": null}'::jsonb`,
+                // A lease takes the listing as soon as its signing starts.
+                'drop index deal_one_binding_per_listing',
+                `create unique index deal_one_binding_per_listing
+           on deal_deals (listing_id) where status in ('signing', 'signed', 'closed')`,
+            ];
+            for (const statement of statements) {
+                await sql.raw(statement).execute(db);
+            }
+        },
+    },
 };
 
 /** Applies the migrations that have not been applied yet. */

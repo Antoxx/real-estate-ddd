@@ -32,12 +32,12 @@ export function termsFromOffer(offer: ListedOffer, lease?: LeaseRequest): { term
 }
 
 /**
- * Signs the deal unless another deal for the same listing is already signed or closed:
+ * Signs the deal unless another deal for the same listing is being signed, signed or closed:
  * a listing can be taken only once, however many applications it has.
  */
-export function signExclusively(deal: Deal, dealsOfListing: readonly Deal[]): void {
+export function signExclusively(deal: Deal, dealsOfListing: readonly Deal[], now: Date): void {
     if (dealsOfListing.some((rival) => rival.id !== deal.id && rival.isBinding)) {
         throw conflict('listing_taken', 'Another deal for this listing is already signed');
     }
-    deal.sign();
+    deal.sign(now);
 }

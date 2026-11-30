@@ -4,6 +4,7 @@ import { asId } from '../../../shared/kernel/ids.ts';
 import { Deal } from './deal.ts';
 import { signExclusively, termsFromOffer } from './negotiation.ts';
 
+const now = new Date('2030-01-01T00:00:00Z');
 const RUB = (amount: number) => ({ amount, currency: 'RUB' });
 const LEASE_OFFER = { type: 'long_term_rent', monthlyRent: RUB(100), deposit: RUB(200), minTermMonths: 6 } as const;
 
@@ -45,17 +46,39 @@ describe('deals for one listing', () => {
     it('signs when no other deal is signed', () => {
         const [deal, rival] = [agreedDeal('a1'), agreedDeal('a2')];
 
-        signExclusively(deal, [deal, rival]);
+        signExclusively(deal, [deal, rival], now);
 
         expect(deal.status).toBe('signed');
     });
 
     it('refuses the second signature and leaves the deal as it was', () => {
         const [deal, rival] = [agreedDeal('a1'), agreedDeal('a2')];
-        signExclusively(rival, [deal, rival]);
+        signExclusively(rival, [deal, rival], now);
 
-        expect(() => signExclusively(deal, [deal, rival])).toThrow(/already signed/);
+        expect(() => signExclusively(deal, [deal, rival], now)).toThrow(/already signed/);
         expect(deal.status).toBe('terms_agreed');
         expect(deal.pullEvents()).toEqual([]);
+    });
+
+    it('counts a lease that is still being signed as a rival', () => {
+        const lease = Deal.open({
+            listingId: asId<'Listing'>('l1'),
+            propertyId: asId<'Property'>('p1'),
+            applicantId: asId<'Account'>('a3'),
+            terms: {
+                kind: 'lease',
+                monthlyRent: RUB(100),
+                deposit: RUB(100),
+                startDate: localDate('2030-04-01'),
+                months: 12,
+            },
+            today: localDate('2030-01-01'),
+        });
+        lease.agreeTerms();
+        const rival = agreedDeal('a2');
+        signExclusively(lease, [lease, rival], now);
+
+        expect(lease.status).toBe('signing');
+        expect(() => signExclusively(rival, [lease, rival], now)).toThrow(/already signed/);
     });
 });

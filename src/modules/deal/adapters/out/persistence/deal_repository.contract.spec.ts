@@ -20,6 +20,7 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
         });
         afterAll(() => subject?.close());
 
+        const now = new Date('2030-01-01T10:00:00.000Z');
         const agreedDeal = async (listingId: ListingId): Promise<Deal> => {
             const deal = Deal.open({
                 listingId,
@@ -46,8 +47,8 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
             const [first, second] = [await agreedDeal(listingId), await agreedDeal(listingId)];
             // What two signings at the same moment look like to the storage: each one signed
             // without seeing the other.
-            first.sign();
-            second.sign();
+            first.sign(now);
+            second.sign(now);
 
             await subject.deals.save(first);
 
@@ -57,8 +58,8 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
         it('refuses the second of two signings that run in open transactions at the same time', async () => {
             const listingId = newId<'Listing'>();
             const [first, second] = [await agreedDeal(listingId), await agreedDeal(listingId)];
-            first.sign();
-            second.sign();
+            first.sign(now);
+            second.sign(now);
             let commitFirst = () => {};
             const firstMayCommit = new Promise<void>((resolve) => {
                 commitFirst = resolve;
@@ -85,7 +86,7 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
 
         it('lets the signed deal go on to closing', async () => {
             const deal = await agreedDeal(newId<'Listing'>());
-            deal.sign();
+            deal.sign(now);
             await subject.deals.save(deal);
 
             deal.close(localDate('2030-02-01'));
@@ -94,10 +95,38 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
             expect((await subject.deals.findById(deal.id))?.status).toBe('closed');
         });
 
+        it('finds the leases that have been waiting for their dates long enough', async () => {
+            const lease = Deal.open({
+                listingId: newId(),
+                propertyId: newId(),
+                applicantId: newId(),
+                terms: {
+                    kind: 'lease',
+                    monthlyRent: { amount: 100, currency: 'RUB' },
+                    deposit: { amount: 100, currency: 'RUB' },
+                    startDate: localDate('2030-04-01'),
+                    months: 12,
+                },
+                today: localDate('2030-01-01'),
+            });
+            lease.agreeTerms();
+            lease.sign(now);
+            await subject.deals.save(lease);
+            const waiting = async (deadline: string) =>
+                (await subject.deals.findWaitingSince(new Date(deadline))).map((deal) => deal.id);
+
+            expect(await waiting('2030-01-01T09:59:59.000Z')).not.toContain(lease.id);
+            expect(await waiting('2030-01-01T10:00:00.000Z')).toContain(lease.id);
+
+            lease.confirmSigning();
+            await subject.deals.save(lease);
+            expect(await waiting('2031-01-01T00:00:00.000Z')).not.toContain(lease.id);
+        });
+
         it('does not mix up listings', async () => {
             const [first, second] = [await agreedDeal(newId<'Listing'>()), await agreedDeal(newId<'Listing'>())];
-            first.sign();
-            second.sign();
+            first.sign(now);
+            second.sign(now);
 
             await subject.deals.save(first);
             await expect(subject.deals.save(second)).resolves.toBeUndefined();

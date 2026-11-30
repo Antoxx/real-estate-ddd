@@ -1,26 +1,56 @@
-import type { DateRange } from '../../../../shared/kernel/dates.ts';
-import type { PropertyId } from '../../../../shared/kernel/ids.ts';
+import type { ListingId } from '../../../../shared/kernel/ids.ts';
+import type { Calendar } from '../../domain/calendar.ts';
+import { blockForLease, releaseLeaseBlock, type LeaseRequest } from '../../domain/lease_block.ts';
 import type { BookingContext } from '../ports.ts';
 
+const loadCalendars = (ctx: BookingContext, listingIds: ListingId[]): Promise<Calendar[]> =>
+    Promise.all(listingIds.map((listingId) => ctx.calendars.get(listingId)));
+
+/** Saves the calendars that changed and announces what they recorded. */
+async function saveChanged(ctx: BookingContext, calendars: Calendar[]): Promise<void> {
+    for (const calendar of calendars) {
+        const events = calendar.pullEvents();
+        if (events.length > 0) {
+            await ctx.calendars.save(calendar);
+            await ctx.events.publish(events);
+        }
+    }
+}
+
 /**
- * A lease is signed: its term is taken out of short-term booking on every listing of the property
- * that is still open. Fails with `dates_unavailable` when a guest already holds dates inside the
- * term: a stay that was promised wins over a lease that is being signed.
+ * A step of the lease signing saga: somebody asks to take the term of a lease out of short-term
+ * booking. It never fails for a business reason: a refusal is an answer, published as an event
+ * just like a success, because the one who asked has already committed and waits for either.
  */
-export const blockPropertyForLease =
+export const reserveDatesForLease =
     (ctx: BookingContext) =>
-    (input: { propertyId: PropertyId; range: DateRange; ref: string }): Promise<void> =>
+    (lease: LeaseRequest): Promise<void> =>
         ctx.uow.run(async () => {
-            for (const listing of await ctx.listings.listShortTermByProperty(input.propertyId)) {
-                if (listing.isClosed) {
-                    continue;
-                }
-                const calendar = await ctx.calendars.get(listing.id);
-                calendar.reserve(
-                    { ref: input.ref, kind: 'block', range: input.range, expiresAt: null },
-                    ctx.clock.now(),
-                );
-                await ctx.calendars.save(calendar);
-                await ctx.events.publish(calendar.pullEvents());
-            }
+            const listings = await ctx.listings.listShortTermByProperty(lease.propertyId);
+            const open = listings.filter((listing) => !listing.isClosed).map((listing) => listing.id);
+            const calendars = await loadCalendars(ctx, open);
+
+            const outcome = blockForLease(calendars, lease, ctx.clock.now());
+
+            await saveChanged(ctx, calendars);
+            await ctx.events.publish([outcome]);
+        });
+
+/**
+ * The compensation of the step above: the lease was not signed after all, so its term is free
+ * again. Safe to call when nothing was blocked and safe to call twice.
+ */
+export const releaseDatesOfLease =
+    (ctx: BookingContext) =>
+    (input: Pick<LeaseRequest, 'propertyId' | 'ref'>): Promise<void> =>
+        ctx.uow.run(async () => {
+            const listings = await ctx.listings.listShortTermByProperty(input.propertyId);
+            const calendars = await loadCalendars(
+                ctx,
+                listings.map((listing) => listing.id),
+            );
+
+            releaseLeaseBlock(calendars, input.ref);
+
+            await saveChanged(ctx, calendars);
         });

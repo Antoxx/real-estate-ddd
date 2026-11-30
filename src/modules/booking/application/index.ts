@@ -1,5 +1,5 @@
 import type { BookingContext } from './ports.ts';
-import { blockPropertyForLease } from './use_cases/block_dates.ts';
+import { releaseDatesOfLease, reserveDatesForLease } from './use_cases/block_dates.ts';
 import { cancelBooking, cancelStaysOfSoldProperty } from './use_cases/cancel_booking.ts';
 import { decideBooking } from './use_cases/decide_booking.ts';
 import { expireStaleHolds } from './use_cases/expire_stale_holds.ts';
@@ -13,7 +13,8 @@ export const bookingUseCases = (ctx: BookingContext) => ({
     cancelBooking: cancelBooking(ctx),
     cancelStaysOfSoldProperty: cancelStaysOfSoldProperty(ctx),
     expireStaleHolds: expireStaleHolds(ctx),
-    blockPropertyForLease: blockPropertyForLease(ctx),
+    reserveDatesForLease: reserveDatesForLease(ctx),
+    releaseDatesOfLease: releaseDatesOfLease(ctx),
     getBooking: getBooking(ctx),
 });
 export type BookingUseCases = ReturnType<typeof bookingUseCases>;

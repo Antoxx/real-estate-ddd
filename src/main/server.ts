@@ -10,8 +10,14 @@ const persistence =
 
 const logger = createLogger({ level: config.logLevel, clock: systemClock });
 
-const { app, booking, outbox } = buildApp({ persistence, holdTtlHour: config.holdTtlHour, logger });
+const { app, booking, deal, outbox } = buildApp({
+    persistence,
+    holdTtlHour: config.holdTtlHour,
+    leaseSigningTimeoutMin: config.leaseSigningTimeoutMin,
+    logger,
+});
 const stopHoldExpiry = booking.startHoldExpiry(config.holdSweepSec);
+const stopSigningTimeout = deal.startSigningTimeout(config.signingSweepSec);
 const stopOutbox = outbox.start(config.outboxPollSec);
 
 const server = app.listen(config.port, () => {
@@ -21,6 +27,7 @@ const server = app.listen(config.port, () => {
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
         stopHoldExpiry();
+        stopSigningTimeout();
         stopOutbox();
         server.close(() => void persistence.close());
     });

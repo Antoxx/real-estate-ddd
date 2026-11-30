@@ -83,7 +83,7 @@ Use case отвечает на вопрос «в каком порядке вс�
 | Правило видно по данным одного агрегата? | Метод или фабрика агрегата | `Booking.place`: срок не короче минимума |
 | Правило про значение без идентичности? | Функция над value object | `dateRange`: конец позже начала |
 | Правило связывает несколько агрегатов **одного модуля**? | Доменный сервис | `signExclusively`: одна сделка на объявление |
-| Правило — реакция одного модуля на случившееся в другом? | Событие и подписчик | `deal.signed` → `booking` блокирует даты |
+| Правило — реакция одного модуля на случившееся в другом? | Событие и подписчик | `deal.closed` → `booking` отменяет брони |
 | Это вопрос «кто имеет право»? | Use case или агрегат | «только сторона владельца закрывает сделку» |
 | Это порядок шагов, транзакция, загрузка? | Use case | сохранить, опубликовать события, списать деньги |
 
@@ -109,11 +109,11 @@ value objects в проекте тоже сделаны данными и фун
  * Signs the deal unless another deal for the same listing is already signed or closed:
  * a listing can be taken only once, however many applications it has.
  */
-export function signExclusively(deal: Deal, dealsOfListing: readonly Deal[]): void {
+export function signExclusively(deal: Deal, dealsOfListing: readonly Deal[], now: Date): void {
     if (dealsOfListing.some((rival) => rival.id !== deal.id && rival.isBinding)) {
         throw conflict('listing_taken', 'Another deal for this listing is already signed');
     }
-    deal.sign();
+    deal.sign(now);
 }
 ```
 
@@ -222,6 +222,11 @@ export function reserveStay(input: {
 **Где используется.** `requestBooking`, `decideBooking`, `cancelBooking`, `expireStaleHolds`,
 `cancelStaysOfSoldProperty`.
 
+Рядом лежит второй сервис модуля, `booking/domain/lease_block.ts`: срок аренды блокируется во всех
+календарях объекта или ни в одном (`blockForLease`), и освобождается обратно (`releaseLeaseBlock`).
+Он возвращает не ошибку, а факт — «заблокировано» или «отказано», — потому что это шаг саги;
+подробности в [saga.md](./saga.md).
+
 ### 5.2 `listing/domain/portfolio.ts` — объявления одного объекта
 
 **Какое правило.** Всё, что касается объявлений объекта в совокупности. Каждое `Listing` знает
@@ -300,9 +305,9 @@ export function termsFromOffer(offer: ListedOffer, lease?: LeaseRequest): { term
 `ListedOffer`: собственного типа модуля `deal`, в который антикоррупционный адаптер переводит данные
 фасада `listing`. Домен `deal` не знает о существовании модуля `listing`.
 
-`signExclusively(deal, dealsOfListing)` — объявление достаётся одной сделке. Заявок может быть
-сколько угодно, договориться можно с несколькими, но подписать — только одну. Код приведён в
-разделе 4.
+`signExclusively(deal, dealsOfListing, now)` — объявление достаётся одной сделке. Заявок может быть
+сколько угодно, договориться можно с несколькими, но подписать — только одну. Аренда занимает
+объявление уже в статусе `signing`, пока ждёт резерва дат. Код приведён в разделе 4.
 
 **Где используется.** `applyForDeal` и `signDeal`.
 
@@ -364,7 +369,7 @@ export const signDeal =
             const { deal, party } = await loadDealFor(ctx, actor, id);   // 2. загрузка
             assertParty(party, 'applicant', 'sign the deal');            // 3. права
 
-            signExclusively(deal, await ctx.deals.findByListing(deal.listingId)); // 4. правило
+            signExclusively(deal, await ctx.deals.findByListing(deal.listingId), ctx.clock.now()); // 4. правило
 
             await ctx.deals.save(deal);                                  // 5. сохранение
             await ctx.events.publish(deal.pullEvents());                 //    и события
@@ -406,9 +411,9 @@ export const signDeal =
 ```ts
 it('refuses the second signature and leaves the deal as it was', () => {
     const [deal, rival] = [agreedDeal('a1'), agreedDeal('a2')];
-    signExclusively(rival, [deal, rival]);
+    signExclusively(rival, [deal, rival], now);
 
-    expect(() => signExclusively(deal, [deal, rival])).toThrow(/already signed/);
+    expect(() => signExclusively(deal, [deal, rival], now)).toThrow(/already signed/);
     expect(deal.status).toBe('terms_agreed');
     expect(deal.pullEvents()).toEqual([]);
 });
@@ -454,7 +459,7 @@ it('refuses the second signature and leaves the deal as it was', () => {
 Третья строка появилась позже остальных. Две сделки — два разных агрегата, общего объекта для
 блокировки у них нет, и долгое время одновременное подписание двух сделок по одному объявлению
 могло пройти дважды. Теперь у таблицы сделок есть колонка `status` и уникальный индекс по
-`listing_id` для статусов `signed` и `closed`: вторая запись получает отказ от базы.
+`listing_id` для статусов `signing`, `signed` и `closed`: вторая запись получает отказ от базы.
 
 Адаптер переводит отказ базы обратно на язык предметной области. Нарушение индекса — это не сбой,
 а то же правило, сработавшее вторым рубежом, поэтому клиент получает ту же ошибку `listing_taken`,
