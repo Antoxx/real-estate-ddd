@@ -360,6 +360,32 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             clock.time = startedAt;
         });
 
+        it('tells a thing once even when the provider accepted it and the answer was lost', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const listingId = await listing(owner, await property(owner), shortTerm('instant'));
+            await system.outbox.drain();
+            const startedAt = clock.time;
+            const repeatsBefore = system.notifier.repeatsIgnored;
+
+            // The provider gets the notification, but the delivery looks failed and is retried.
+            system.notifier.lostAnswersLeft = 1;
+            const stay = await book(guest, listingId, '2031-07-10', '2031-07-15');
+            await system.outbox.drain();
+            expect(toldAbout(stay.id, guest)).toEqual(['booking_confirmed']);
+
+            clock.time = new Date(startedAt.getTime() + 60_000);
+            await system.outbox.drain();
+
+            expect(toldAbout(stay.id, guest)).toEqual(['booking_confirmed']);
+            expect(system.notifier.repeatsIgnored).toBe(repeatsBefore + 1);
+
+            // Another event about the same booking is news, not a repeat.
+            await call('post', `/bookings/${stay.id}/cancel`, owner);
+            await system.outbox.drain();
+            expect(toldAbout(stay.id, guest)).toEqual(['booking_confirmed', 'booking_cancelled_by_host']);
+            clock.time = startedAt;
+        });
+
         it('tells an agent, not the owner, about a request for a listing the agent published', async () => {
             const [owner, director, guest] = [
                 await account('owner'),

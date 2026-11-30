@@ -18,9 +18,18 @@ export type Notification = {
     template: Template;
     /** What the notification is about: the id of the deal or of the booking. */
     subject: string;
+    /**
+     * The same for every attempt to send this very notification, different for any other one.
+     * A delivery may be repeated after the provider has already accepted it.
+     */
+    idempotencyKey: string;
 };
 
-/** A channel to a person: a letter, a push, a message. It may be slow and it may fail. */
+/**
+ * A channel to a person: a letter, a push, a message. It may be slow and it may fail.
+ * An implementation must send a notification once per `idempotencyKey`, whatever number of
+ * times it is asked: either the provider takes the key, or the adapter remembers the keys itself.
+ */
 export type Notifier = {
     send(notification: Notification): Promise<void>;
 };

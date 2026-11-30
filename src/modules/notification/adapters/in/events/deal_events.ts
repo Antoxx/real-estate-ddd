@@ -1,8 +1,8 @@
-import type { EventSubscriber } from '../../../../../shared/application/ports.ts';
+import type { Delivery, EventSubscriber } from '../../../../../shared/application/ports.ts';
 import type { DealClosed, DealSigned, LeaseSigningFailed } from '../../../../deal/events.ts';
 import type { NotificationUseCases } from '../../../application/index.ts';
 import type { Template } from '../../../application/ports.ts';
-import { SUBSCRIBER } from './subscriber.ts';
+import { idempotencyKeyOf, SUBSCRIBER } from './subscriber.ts';
 
 type DealNews = DealSigned | LeaseSigningFailed | DealClosed;
 
@@ -11,8 +11,13 @@ type DealNews = DealSigned | LeaseSigningFailed | DealClosed;
  * refuse it, and must not be sent for a deal that was rolled back.
  */
 export function subscribeToDealEvents(events: EventSubscriber, useCases: NotificationUseCases): void {
-    const tellApplicant = (template: Template) => (event: DealNews) =>
-        useCases.notifyAccount({ recipientId: event.applicantId, template, subject: event.dealId });
+    const tellApplicant = (template: Template) => (event: DealNews, delivery: Delivery) =>
+        useCases.notifyAccount({
+            recipientId: event.applicantId,
+            template,
+            subject: event.dealId,
+            idempotencyKey: idempotencyKeyOf(delivery),
+        });
 
     events.subscribeAsync<DealSigned>(SUBSCRIBER, 'deal.signed', tellApplicant('deal_signed'));
     events.subscribeAsync<LeaseSigningFailed>(

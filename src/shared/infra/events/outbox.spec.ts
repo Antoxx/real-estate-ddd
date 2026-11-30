@@ -122,6 +122,35 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
             expect(await storage.outbox.countDead()).toBe(0);
         });
 
+        it('names a delivery the same on every retry and differently for every event and subscriber', async () => {
+            const ids: Record<string, string[]> = {};
+            let failuresLeft = 1;
+            const note = (label: string, id: string) => {
+                ids[label] = [...(ids[label] ?? []), id];
+            };
+            bus.subscribeAsync<Signed>('mail', 'deal.signed', async (event, delivery) => {
+                note(`mail:${event.dealId}`, delivery.id);
+                if (failuresLeft > 0) {
+                    failuresLeft -= 1;
+                    throw new Error('provider is down');
+                }
+            });
+            bus.subscribeAsync<Signed>('crm', 'deal.signed', async (event, delivery) =>
+                note(`crm:${event.dealId}`, delivery.id),
+            );
+            await publish(signed('d1'), signed('d2'));
+
+            await relay.drain();
+            wait(RETRY_DELAY_SEC);
+            await relay.drain();
+
+            const [first, retried] = ids['mail:d1'] ?? [];
+            expect(ids['mail:d1']).toHaveLength(2);
+            expect(retried).toBe(first);
+            const distinct = new Set([first, ids['mail:d2']?.[0], ids['crm:d1']?.[0], ids['crm:d2']?.[0]]);
+            expect(distinct.size).toBe(4);
+        });
+
         it('gives a message up after the last attempt and goes on with the others', async () => {
             const seen: string[] = [];
             bus.subscribeAsync<Signed>('mail', 'deal.signed', async (event) => {

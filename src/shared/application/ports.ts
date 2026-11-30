@@ -28,6 +28,15 @@ export type EventPublisher = {
     publish(events: readonly DomainEvent[]): Promise<void>;
 };
 
+/**
+ * One delivery of an event to an asynchronous subscriber. `id` stays the same however many times
+ * the delivery is retried, and differs for every event and subscriber: an idempotency key for
+ * whatever the handler does outside of this database.
+ */
+export type Delivery = {
+    readonly id: string;
+};
+
 /** Where a driving adapter of a module signs up for the events of another module. */
 export type EventSubscriber = {
     /**
@@ -44,7 +53,7 @@ export type EventSubscriber = {
     subscribeAsync<E extends DomainEvent>(
         subscriber: string,
         type: E['type'],
-        handler: (event: E) => Promise<void>,
+        handler: (event: E, delivery: Delivery) => Promise<void>,
     ): void;
 };
 

@@ -62,7 +62,10 @@ export function createOutboxRelay(options: OutboxRelayOptions) {
                 if (!handler) {
                     throw new Error(`No handler is registered for ${subscriber} and ${event.type}`);
                 }
-                await logContext.run({ requestId: taken.requestId ?? randomUUID(), subscriber }, () => handler(event));
+                const delivery = { id: taken.id };
+                await logContext.run({ requestId: taken.requestId ?? randomUUID(), subscriber }, () =>
+                    handler(event, delivery),
+                );
                 await outbox.markDone(taken.id, clock.now());
                 logger.debug('Event delivered', { subscriber, eventType: event.type });
             });

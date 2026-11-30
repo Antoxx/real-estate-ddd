@@ -1,14 +1,15 @@
-import type { Clock, EventPublisher, EventSubscriber } from '../../application/ports.ts';
+import type { Clock, Delivery, EventPublisher, EventSubscriber } from '../../application/ports.ts';
 import type { DomainEvent } from '../../kernel/domain_event.ts';
 import { logContext } from '../logging/log_context.ts';
 import type { OutboxStore } from './outbox.ts';
 
 export type EventHandler = (event: DomainEvent) => Promise<void>;
+export type AsyncEventHandler = (event: DomainEvent, delivery: Delivery) => Promise<void>;
 
 export type EventBus = EventPublisher &
     EventSubscriber & {
         /** The handler of an asynchronous subscriber; undefined when it is no longer registered. */
-        asyncHandler(subscriber: string, type: string): EventHandler | undefined;
+        asyncHandler(subscriber: string, type: string): AsyncEventHandler | undefined;
     };
 
 const asyncKey = (subscriber: string, type: string) => `${subscriber}:${type}`;
@@ -24,7 +25,7 @@ const asyncKey = (subscriber: string, type: string) => `${subscriber}:${type}`;
  */
 export function createEventBus(deps: { outbox: OutboxStore; clock: Clock }): EventBus {
     const syncHandlers = new Map<string, EventHandler[]>();
-    const asyncHandlers = new Map<string, EventHandler>();
+    const asyncHandlers = new Map<string, AsyncEventHandler>();
     const asyncSubscribers = new Map<string, string[]>();
 
     return {
@@ -37,7 +38,7 @@ export function createEventBus(deps: { outbox: OutboxStore; clock: Clock }): Eve
             if (asyncHandlers.has(asyncKey(subscriber, type))) {
                 throw new Error(`Subscriber ${subscriber} is already registered for ${type}`);
             }
-            asyncHandlers.set(asyncKey(subscriber, type), handler as EventHandler);
+            asyncHandlers.set(asyncKey(subscriber, type), handler as AsyncEventHandler);
             asyncSubscribers.set(type, [...(asyncSubscribers.get(type) ?? []), subscriber]);
         },
         /** Runs the synchronous handlers in order, then stores the event for the asynchronous ones. */

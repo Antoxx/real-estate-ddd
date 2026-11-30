@@ -2,8 +2,9 @@ import type { ListingId } from '../../../../shared/kernel/ids.ts';
 import type { Notification, NotificationContext } from '../ports.ts';
 
 /**
- * Both run after the cause has committed and may run again after a failure, so a person may hear
- * the same news twice; never before it is true.
+ * Both run after the cause has committed and may run again after a failure, even after the
+ * provider has accepted the notification. The idempotency key lets the provider tell a repeat
+ * from news, so a person hears each thing once, and never before it is true.
  */
 
 /** Tells an account that is named in the event itself: the applicant of a deal, the guest of a stay. */
