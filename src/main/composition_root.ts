@@ -23,6 +23,7 @@ export type AppOptions = {
     logger: Logger;
     clock?: Clock;
     outboxRetryDelaySec?: number;
+    outboxRetentionHour?: number;
     leaseSigningTimeoutMin?: number;
 };
 
@@ -46,6 +47,7 @@ export function buildApp(options: AppOptions) {
         clock,
         logger: logger.with({ module: 'outbox' }),
         retryDelaySec: options.outboxRetryDelaySec,
+        retentionHour: options.outboxRetentionHour,
     });
 
     const identity = createIdentityModule({ accounts: persistence.accounts });

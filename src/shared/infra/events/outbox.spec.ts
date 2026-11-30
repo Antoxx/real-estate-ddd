@@ -38,6 +38,7 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
                 logger: silentLogger,
                 maxAttempts: 3,
                 retryDelaySec: RETRY_DELAY_SEC,
+                retentionHour: 24,
             });
         });
         afterAll(() => storage?.close());
@@ -119,7 +120,7 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
             wait(1);
             expect(await relay.drain()).toBe(1);
             expect(seen).toEqual(['d1']);
-            expect(await storage.outbox.countDead()).toBe(0);
+            expect((await storage.outbox.stats()).dead).toBe(0);
         });
 
         it('names a delivery the same on every retry and differently for every event and subscriber', async () => {
@@ -167,7 +168,7 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
             }
 
             expect(seen).toEqual(['d2']);
-            expect(await storage.outbox.countDead()).toBe(1);
+            expect((await storage.outbox.stats()).dead).toBe(1);
         });
 
         it('tracks every subscriber on its own: a failure of one does not repeat the other', async () => {
@@ -202,7 +203,47 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
             });
 
             expect(await relayAfterRestart.drain()).toBe(0);
-            expect(await storage.outbox.countDead()).toBe(1);
+            expect((await storage.outbox.stats()).dead).toBe(1);
+        });
+
+        it('deletes delivered messages after the retention, and never the pending or the given-up ones', async () => {
+            bus.subscribeAsync<Signed>('mail', 'deal.signed', async (event) => {
+                if (event.dealId === 'poison') {
+                    throw new Error('cannot be processed');
+                }
+            });
+            await publish(signed('old'), signed('poison'));
+            for (let attempt = 0; attempt < 4; attempt += 1) {
+                await relay.drain();
+                wait(10 * RETRY_DELAY_SEC);
+            }
+            expect(await storage.outbox.stats()).toEqual({ pending: 0, done: 1, dead: 1 });
+
+            wait(23 * 3600);
+            await publish(signed('recent'));
+            await relay.drain();
+            await publish(signed('waiting'));
+            expect(await relay.purge()).toBe(0);
+
+            wait(3600);
+            expect(await relay.purge()).toBe(1);
+
+            expect(await storage.outbox.stats()).toEqual({ pending: 1, done: 1, dead: 1 });
+            expect(await relay.purge()).toBe(0);
+        });
+
+        it('keeps the ids of deliveries unique after a purge', async () => {
+            const ids: string[] = [];
+            bus.subscribeAsync<Signed>('mail', 'deal.signed', async (_event, delivery) => void ids.push(delivery.id));
+            await publish(signed('d1'));
+            await relay.drain();
+            wait(25 * 3600);
+            expect(await relay.purge()).toBe(1);
+
+            await publish(signed('d2'));
+            await relay.drain();
+
+            expect(new Set(ids).size).toBe(2);
         });
 
         it('refuses a second handler under the same subscriber name', () => {

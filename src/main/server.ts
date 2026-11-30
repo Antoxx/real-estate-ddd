@@ -14,11 +14,13 @@ const { app, booking, deal, outbox } = buildApp({
     persistence,
     holdTtlHour: config.holdTtlHour,
     leaseSigningTimeoutMin: config.leaseSigningTimeoutMin,
+    outboxRetentionHour: config.outboxRetentionHour,
     logger,
 });
 const stopHoldExpiry = booking.startHoldExpiry(config.holdSweepSec);
 const stopSigningTimeout = deal.startSigningTimeout(config.signingSweepSec);
 const stopOutbox = outbox.start(config.outboxPollSec);
+const stopOutboxPurge = outbox.startPurge(config.outboxPurgeSec);
 
 const server = app.listen(config.port, () => {
     logger.info('Server started', { port: config.port });
@@ -29,6 +31,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         stopHoldExpiry();
         stopSigningTimeout();
         stopOutbox();
+        stopOutboxPurge();
         server.close(() => void persistence.close());
     });
 }

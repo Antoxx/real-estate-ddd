@@ -61,13 +61,26 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
                 .where('id', '=', id)
                 .execute();
         },
-        countDead: async () => {
-            const row = await pg.db
+        purgeDone: async (before, limit) => {
+            // In batches: one huge delete would hold its locks for as long as it runs.
+            const batch = pg.db
                 .selectFrom(TABLE)
-                .select(sql<string>`count(*)`.as('total'))
-                .where('status', '=', 'dead')
-                .executeTakeFirstOrThrow();
-            return Number(row.total);
+                .select('id')
+                .where('status', '=', 'done')
+                .where('processed_at', '<', before)
+                .orderBy('id')
+                .limit(limit);
+            const result = await pg.db.deleteFrom(TABLE).where('id', 'in', batch).executeTakeFirst();
+            return Number(result.numDeletedRows);
+        },
+        stats: async () => {
+            const rows = await pg.db
+                .selectFrom(TABLE)
+                .select(['status', sql<string>`count(*)`.as('total')])
+                .groupBy('status')
+                .execute();
+            const count = (status: string) => Number(rows.find((row) => row.status === status)?.total ?? 0);
+            return { pending: count('pending'), done: count('done'), dead: count('dead') };
         },
     };
 }

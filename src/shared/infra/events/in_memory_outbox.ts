@@ -5,6 +5,7 @@ type Row = OutboxMessage & {
     order: number;
     status: 'pending' | 'done' | 'dead';
     nextAttemptAt: string;
+    processedAt: string | null;
     lastError: string | null;
 };
 
@@ -30,6 +31,7 @@ export function inMemoryOutbox(db: InMemoryDatabase): OutboxStore {
                     attempts: 0,
                     status: 'pending',
                     nextAttemptAt: now.toISOString(),
+                    processedAt: null,
                     lastError: null,
                 });
             }
@@ -44,7 +46,7 @@ export function inMemoryOutbox(db: InMemoryDatabase): OutboxStore {
             const { id, subscriber, event, requestId, attempts } = next;
             return { id, subscriber, event, requestId, attempts };
         },
-        markDone: async (id) => update(id, { status: 'done' }),
+        markDone: async (id, now) => update(id, { status: 'done', processedAt: now.toISOString() }),
         markFailed: async (id, error, retryAt) => {
             const [row] = rows.find((candidate) => candidate.id === id);
             update(id, {
@@ -54,6 +56,20 @@ export function inMemoryOutbox(db: InMemoryDatabase): OutboxStore {
                 nextAttemptAt: retryAt?.toISOString() ?? row?.nextAttemptAt,
             });
         },
-        countDead: async () => rows.find((row) => row.status === 'dead').length,
+        purgeDone: async (before, limit) => {
+            const old = rows
+                .find(
+                    (row) =>
+                        row.status === 'done' && row.processedAt !== null && row.processedAt < before.toISOString(),
+                )
+                .sort((a, b) => a.order - b.order)
+                .slice(0, limit);
+            old.forEach((row) => rows.remove(row.id));
+            return old.length;
+        },
+        stats: async () => {
+            const count = (status: Row['status']) => rows.find((row) => row.status === status).length;
+            return { pending: count('pending'), done: count('done'), dead: count('dead') };
+        },
     };
 }

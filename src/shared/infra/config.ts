@@ -10,6 +10,8 @@ const schema = z.object({
     LEASE_SIGNING_TIMEOUT_MIN: z.coerce.number().positive().default(10),
     SIGNING_SWEEP_SEC: z.coerce.number().positive().default(60),
     OUTBOX_POLL_SEC: z.coerce.number().positive().default(1),
+    OUTBOX_RETENTION_HOUR: z.coerce.number().positive().default(168),
+    OUTBOX_PURGE_SEC: z.coerce.number().positive().default(3600),
     LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
 });
 
@@ -22,6 +24,8 @@ export type Config = {
     leaseSigningTimeoutMin: number;
     signingSweepSec: number;
     outboxPollSec: number;
+    outboxRetentionHour: number;
+    outboxPurgeSec: number;
     logLevel: LogLevel;
 };
 
@@ -40,6 +44,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         leaseSigningTimeoutMin: parsed.LEASE_SIGNING_TIMEOUT_MIN,
         signingSweepSec: parsed.SIGNING_SWEEP_SEC,
         outboxPollSec: parsed.OUTBOX_POLL_SEC,
+        outboxRetentionHour: parsed.OUTBOX_RETENTION_HOUR,
+        outboxPurgeSec: parsed.OUTBOX_PURGE_SEC,
         logLevel: parsed.LOG_LEVEL,
     };
 }

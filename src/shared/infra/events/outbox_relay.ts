@@ -14,10 +14,15 @@ export type OutboxRelayOptions = {
     maxAttempts?: number;
     /** The pause before the next delivery grows with every failure: attempt * retryDelaySec. */
     retryDelaySec?: number;
+    /** A delivered message is deleted this long after it was processed. */
+    retentionHour?: number;
 };
 
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_RETRY_DELAY_SEC = 30;
+const DEFAULT_RETENTION_HOUR = 7 * 24;
+/** Rows deleted by one statement of a purge. */
+const PURGE_BATCH = 1000;
 /** A drain stops after this many messages, so one tick never runs forever. */
 const DRAIN_LIMIT = 100;
 
@@ -34,6 +39,7 @@ export function createOutboxRelay(options: OutboxRelayOptions) {
     const { outbox, bus, uow, clock, logger } = options;
     const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     const retryDelaySec = options.retryDelaySec ?? DEFAULT_RETRY_DELAY_SEC;
+    const retentionHour = options.retentionHour ?? DEFAULT_RETENTION_HOUR;
 
     async function recordFailure(message: OutboxMessage, error: unknown): Promise<void> {
         const attempt = message.attempts + 1;
@@ -80,6 +86,24 @@ export function createOutboxRelay(options: OutboxRelayOptions) {
         return taken ? 'delivered' : 'idle';
     }
 
+    /** Runs the work on a timer; a tick is skipped while the previous one is still running. */
+    function every(intervalSec: number, failure: string, work: () => Promise<unknown>): () => void {
+        let isRunning = false;
+        const timer = setInterval(() => {
+            if (isRunning) {
+                return;
+            }
+            isRunning = true;
+            work()
+                .catch((error: unknown) => logger.error(failure, { error }))
+                .finally(() => {
+                    isRunning = false;
+                });
+        }, intervalSec * 1000);
+        timer.unref();
+        return () => clearInterval(timer);
+    }
+
     return {
         /**
          * Delivers what is due, one message at a time, at most `limit` of them; returns how many
@@ -96,22 +120,33 @@ export function createOutboxRelay(options: OutboxRelayOptions) {
             }
             return delivered;
         },
+        /**
+         * Deletes the messages that were delivered longer ago than the retention; returns how many.
+         * They are kept that long only to see what happened; nothing reads them again.
+         */
+        async purge(): Promise<number> {
+            const before = new Date(clock.now().getTime() - retentionHour * 3_600_000);
+            let purged = 0;
+            for (;;) {
+                const count = await outbox.purgeDone(before, PURGE_BATCH);
+                purged += count;
+                if (count < PURGE_BATCH) {
+                    return purged;
+                }
+            }
+        },
         /** Drains on a timer. Returns the stop function. */
         start(intervalSec: number): () => void {
-            let isDraining = false;
-            const timer = setInterval(() => {
-                if (isDraining) {
-                    return;
+            return every(intervalSec, 'Outbox relay failed', () => this.drain());
+        },
+        /** Purges on a timer. Returns the stop function. */
+        startPurge(intervalSec: number): () => void {
+            return every(intervalSec, 'Outbox purge failed', async () => {
+                const count = await this.purge();
+                if (count > 0) {
+                    logger.info('Outbox messages purged', { count });
                 }
-                isDraining = true;
-                this.drain()
-                    .catch((error: unknown) => logger.error('Outbox relay failed', { error }))
-                    .finally(() => {
-                        isDraining = false;
-                    });
-            }, intervalSec * 1000);
-            timer.unref();
-            return () => clearInterval(timer);
+            });
         },
     };
 }
