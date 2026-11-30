@@ -76,11 +76,47 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
         stats: async () => {
             const rows = await pg.db
                 .selectFrom(TABLE)
-                .select(['status', sql<string>`count(*)`.as('total')])
+                .select(['status', sql<string>`count(*)`.as('total'), sql<Date | null>`min(created_at)`.as('oldest')])
                 .groupBy('status')
                 .execute();
-            const count = (status: string) => Number(rows.find((row) => row.status === status)?.total ?? 0);
-            return { pending: count('pending'), done: count('done'), dead: count('dead') };
+            const of = (status: string) => rows.find((row) => row.status === status);
+            return {
+                pending: Number(of('pending')?.total ?? 0),
+                done: Number(of('done')?.total ?? 0),
+                dead: Number(of('dead')?.total ?? 0),
+                oldestPendingAt: of('pending')?.oldest ?? null,
+            };
+        },
+        listDead: async (limit) => {
+            const rows = await pg.db
+                .selectFrom(TABLE)
+                .select(['id', 'subscriber', 'payload', 'request_id', 'attempts', 'last_error', 'created_at'])
+                .where('status', '=', 'dead')
+                .orderBy('id')
+                .limit(limit)
+                .execute();
+            return rows.map((row) => ({
+                id: row.id,
+                subscriber: row.subscriber,
+                event: row.payload as DomainEvent,
+                requestId: row.request_id,
+                attempts: row.attempts,
+                lastError: row.last_error,
+                createdAt: row.created_at,
+            }));
+        },
+        requeue: async (id, now) => {
+            // An id that is not a number cannot be a row; PostgreSQL would refuse the comparison.
+            if (!/^\d+$/.test(id)) {
+                return false;
+            }
+            const result = await pg.db
+                .updateTable(TABLE)
+                .set({ status: 'pending', attempts: 0, next_attempt_at: now })
+                .where('id', '=', id)
+                .where('status', '=', 'dead')
+                .executeTakeFirst();
+            return result.numUpdatedRows === 1n;
         },
     };
 }

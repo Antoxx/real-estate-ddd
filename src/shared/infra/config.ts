@@ -12,6 +12,9 @@ const schema = z.object({
     OUTBOX_POLL_SEC: z.coerce.number().positive().default(1),
     OUTBOX_RETENTION_HOUR: z.coerce.number().positive().default(168),
     OUTBOX_PURGE_SEC: z.coerce.number().positive().default(3600),
+    OUTBOX_WATCH_SEC: z.coerce.number().positive().default(60),
+    OUTBOX_LAG_ALERT_SEC: z.coerce.number().positive().default(300),
+    OPS_TOKEN: z.string().min(16).optional(),
     LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
 });
 
@@ -26,6 +29,9 @@ export type Config = {
     outboxPollSec: number;
     outboxRetentionHour: number;
     outboxPurgeSec: number;
+    outboxWatchSec: number;
+    outboxLagAlertSec: number;
+    opsToken?: string;
     logLevel: LogLevel;
 };
 
@@ -46,6 +52,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         outboxPollSec: parsed.OUTBOX_POLL_SEC,
         outboxRetentionHour: parsed.OUTBOX_RETENTION_HOUR,
         outboxPurgeSec: parsed.OUTBOX_PURGE_SEC,
+        outboxWatchSec: parsed.OUTBOX_WATCH_SEC,
+        outboxLagAlertSec: parsed.OUTBOX_LAG_ALERT_SEC,
+        opsToken: parsed.OPS_TOKEN,
         logLevel: parsed.LOG_LEVEL,
     };
 }

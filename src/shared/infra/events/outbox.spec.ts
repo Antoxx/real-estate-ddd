@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import type { UnitOfWork } from '../../application/ports.ts';
+import type { LogFields, Logger, UnitOfWork } from '../../application/ports.ts';
 import { silentLogger } from '../logging/logger.ts';
 import { InMemoryDatabase } from '../persistence/in_memory.ts';
 import { postgresOutbox } from '../persistence/postgres/outbox.ts';
@@ -217,7 +217,7 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
                 await relay.drain();
                 wait(10 * RETRY_DELAY_SEC);
             }
-            expect(await storage.outbox.stats()).toEqual({ pending: 0, done: 1, dead: 1 });
+            expect(await storage.outbox.stats()).toMatchObject({ pending: 0, done: 1, dead: 1 });
 
             wait(23 * 3600);
             await publish(signed('recent'));
@@ -228,7 +228,7 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
             wait(3600);
             expect(await relay.purge()).toBe(1);
 
-            expect(await storage.outbox.stats()).toEqual({ pending: 1, done: 1, dead: 1 });
+            expect(await storage.outbox.stats()).toMatchObject({ pending: 1, done: 1, dead: 1 });
             expect(await relay.purge()).toBe(0);
         });
 
@@ -244,6 +244,83 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
             await relay.drain();
 
             expect(new Set(ids).size).toBe(2);
+        });
+
+        it('tells how many messages wait and for how long', async () => {
+            bus.subscribeAsync('mail', 'deal.signed', async () => {});
+            expect(await relay.inspect()).toEqual({ pending: 0, done: 0, dead: 0, lagSec: 0 });
+
+            await publish(signed('d1'));
+            wait(40);
+            await publish(signed('d2'));
+            wait(5);
+
+            expect(await relay.inspect()).toEqual({ pending: 2, done: 0, dead: 0, lagSec: 45 });
+            await relay.drain();
+            expect(await relay.inspect()).toEqual({ pending: 0, done: 2, dead: 0, lagSec: 0 });
+        });
+
+        it('lists what it gave up on and delivers it after it is put back', async () => {
+            const seen: string[] = [];
+            let isBroken = true;
+            bus.subscribeAsync<Signed>('mail', 'deal.signed', async (event) => {
+                if (isBroken) {
+                    throw new Error('provider is down');
+                }
+                seen.push(event.dealId);
+            });
+            await publish(signed('d1'));
+            for (let attempt = 0; attempt < 4; attempt += 1) {
+                await relay.drain();
+                wait(10 * RETRY_DELAY_SEC);
+            }
+
+            const [dead] = await relay.listDead(10);
+            expect(dead).toMatchObject({
+                subscriber: 'mail',
+                event: signed('d1'),
+                attempts: 3,
+                lastError: 'provider is down',
+            });
+
+            isBroken = false;
+            expect(await relay.retryDead(dead?.id ?? '')).toBe(true);
+            expect(await relay.retryDead(dead?.id ?? '')).toBe(false);
+            expect(await relay.retryDead('no-such-id')).toBe(false);
+            expect(await relay.drain()).toBe(1);
+
+            expect(seen).toEqual(['d1']);
+            expect(await relay.listDead(10)).toEqual([]);
+        });
+
+        it('warns in the log about given-up and long-waiting messages, and is silent otherwise', async () => {
+            const warnings: [string, LogFields | undefined][] = [];
+            const logger: Logger = {
+                ...silentLogger,
+                warning: (message, fields) => void warnings.push([message, fields]),
+                with: () => logger,
+            };
+            const watched = createOutboxRelay({ ...storage, bus, clock, logger, maxAttempts: 1, lagAlertSec: 60 });
+            bus.subscribeAsync<Signed>('mail', 'deal.signed', async (event) => {
+                if (event.dealId === 'poison') {
+                    throw new Error('cannot be processed');
+                }
+            });
+
+            await watched.watch();
+            expect(warnings).toEqual([]);
+
+            await publish(signed('poison'));
+            await watched.drain();
+            await publish(signed('d2'));
+            wait(61);
+            warnings.length = 0;
+            await watched.watch();
+
+            expect(warnings).toEqual([
+                ['Outbox has given-up events', { count: 1 }],
+                ['Outbox is falling behind', { count: 1, ageSec: 61 }],
+            ]);
         });
 
         it('refuses a second handler under the same subscriber name', () => {

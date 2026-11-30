@@ -48,3 +48,4 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 | `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена. Ответ на отмену содержит `refund` — сумму, которая вернётся гостю |
 | `POST /deals`, `GET /deals/:id` | Заявка на покупку или аренду |
 | `POST /deals/:id/{agree,sign,close,withdraw}` | Ход сделки. Подписание аренды отвечает статусом `signing`; итог (`signed` или возврат в `terms_agreed` с `signingFailure`) виден позже в `GET /deals/:id` |
+| `GET /ops/outbox`, `GET /ops/outbox/dead`, `POST /ops/outbox/dead/:id/retry` | Служебные: состояние очереди событий. Существуют, только если задан `OPS_TOKEN`; требуют заголовок `X-Ops-Token` |

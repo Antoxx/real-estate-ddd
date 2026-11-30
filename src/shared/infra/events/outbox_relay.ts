@@ -16,11 +16,14 @@ export type OutboxRelayOptions = {
     retryDelaySec?: number;
     /** A delivered message is deleted this long after it was processed. */
     retentionHour?: number;
+    /** A message that has waited longer than this is worth a warning. */
+    lagAlertSec?: number;
 };
 
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_RETRY_DELAY_SEC = 30;
 const DEFAULT_RETENTION_HOUR = 7 * 24;
+const DEFAULT_LAG_ALERT_SEC = 300;
 /** Rows deleted by one statement of a purge. */
 const PURGE_BATCH = 1000;
 /** A drain stops after this many messages, so one tick never runs forever. */
@@ -40,6 +43,7 @@ export function createOutboxRelay(options: OutboxRelayOptions) {
     const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     const retryDelaySec = options.retryDelaySec ?? DEFAULT_RETRY_DELAY_SEC;
     const retentionHour = options.retentionHour ?? DEFAULT_RETENTION_HOUR;
+    const lagAlertSec = options.lagAlertSec ?? DEFAULT_LAG_ALERT_SEC;
 
     async function recordFailure(message: OutboxMessage, error: unknown): Promise<void> {
         const attempt = message.attempts + 1;
@@ -135,9 +139,42 @@ export function createOutboxRelay(options: OutboxRelayOptions) {
                 }
             }
         },
+        /** The size of the outbox and how far it is behind: how long the oldest waiting message has waited. */
+        async inspect(): Promise<{ pending: number; done: number; dead: number; lagSec: number }> {
+            const { oldestPendingAt, ...counts } = await outbox.stats();
+            const lagMs = oldestPendingAt ? clock.now().getTime() - oldestPendingAt.getTime() : 0;
+            return { ...counts, lagSec: Math.max(0, Math.round(lagMs / 1000)) };
+        },
+        /** The messages that were given up on, oldest first. */
+        listDead: (limit: number) => outbox.listDead(limit),
+        /** Puts a given-up message back to be delivered; false when there is no such one. */
+        async retryDead(id: string): Promise<boolean> {
+            const isRequeued = await outbox.requeue(id, clock.now());
+            if (isRequeued) {
+                logger.info('Given-up event requeued');
+            }
+            return isRequeued;
+        },
+        /**
+         * Looks at the outbox and says in the log what needs attention: messages that were
+         * given up on, and messages that wait too long. Silent while all is well.
+         */
+        async watch(): Promise<void> {
+            const { pending, dead, lagSec } = await this.inspect();
+            if (dead > 0) {
+                logger.warning('Outbox has given-up events', { count: dead });
+            }
+            if (lagSec > lagAlertSec) {
+                logger.warning('Outbox is falling behind', { count: pending, ageSec: lagSec });
+            }
+        },
         /** Drains on a timer. Returns the stop function. */
         start(intervalSec: number): () => void {
             return every(intervalSec, 'Outbox relay failed', () => this.drain());
+        },
+        /** Watches on a timer. Returns the stop function. */
+        startWatch(intervalSec: number): () => void {
+            return every(intervalSec, 'Outbox watch failed', () => this.watch());
         },
         /** Purges on a timer. Returns the stop function. */
         startPurge(intervalSec: number): () => void {

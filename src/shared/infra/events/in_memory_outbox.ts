@@ -6,6 +6,7 @@ type Row = OutboxMessage & {
     status: 'pending' | 'done' | 'dead';
     nextAttemptAt: string;
     processedAt: string | null;
+    createdAt: string;
     lastError: string | null;
 };
 
@@ -32,6 +33,7 @@ export function inMemoryOutbox(db: InMemoryDatabase): OutboxStore {
                     status: 'pending',
                     nextAttemptAt: now.toISOString(),
                     processedAt: null,
+                    createdAt: now.toISOString(),
                     lastError: null,
                 });
             }
@@ -69,7 +71,35 @@ export function inMemoryOutbox(db: InMemoryDatabase): OutboxStore {
         },
         stats: async () => {
             const count = (status: Row['status']) => rows.find((row) => row.status === status).length;
-            return { pending: count('pending'), done: count('done'), dead: count('dead') };
+            const [oldest] = rows.find((row) => row.status === 'pending').sort((a, b) => a.order - b.order);
+            return {
+                pending: count('pending'),
+                done: count('done'),
+                dead: count('dead'),
+                oldestPendingAt: oldest ? new Date(oldest.createdAt) : null,
+            };
+        },
+        listDead: async (limit) =>
+            rows
+                .find((row) => row.status === 'dead')
+                .sort((a, b) => a.order - b.order)
+                .slice(0, limit)
+                .map(({ id, subscriber, event, requestId, attempts, lastError, createdAt }) => ({
+                    id,
+                    subscriber,
+                    event,
+                    requestId,
+                    attempts,
+                    lastError,
+                    createdAt: new Date(createdAt),
+                })),
+        requeue: async (id, now) => {
+            const [row] = rows.find((candidate) => candidate.id === id && candidate.status === 'dead');
+            if (!row) {
+                return false;
+            }
+            rows.put({ ...row, status: 'pending', attempts: 0, nextAttemptAt: now.toISOString() });
+            return true;
         },
     };
 }

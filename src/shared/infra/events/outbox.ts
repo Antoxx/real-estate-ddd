@@ -17,6 +17,19 @@ export type OutboxStats = {
     pending: number;
     done: number;
     dead: number;
+    /** When the oldest message that still waits was published; null when nothing waits. */
+    oldestPendingAt: Date | null;
+};
+
+/** A message that was given up on, with what is needed to find out why. */
+export type DeadMessage = {
+    id: string;
+    subscriber: string;
+    event: DomainEvent;
+    requestId: string | null;
+    attempts: number;
+    lastError: string | null;
+    createdAt: Date;
 };
 
 /**
@@ -39,6 +52,13 @@ export type OutboxStore = {
      * be delivered, the second are evidence.
      */
     purgeDone(before: Date, limit: number): Promise<number>;
-    /** How many messages there are in each state. For tests and for whoever investigates. */
+    /** How many messages there are in each state, and how long the oldest one has been waiting. */
     stats(): Promise<OutboxStats>;
+    /** The messages that were given up on, oldest first. */
+    listDead(limit: number): Promise<DeadMessage[]>;
+    /**
+     * Puts a given-up message back to be delivered, with its attempts counted from zero.
+     * Returns false when there is no such message or it was not given up on.
+     */
+    requeue(id: string, now: Date): Promise<boolean>;
 };

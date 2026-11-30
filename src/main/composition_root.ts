@@ -11,6 +11,7 @@ import { createEventBus } from '../shared/infra/events/event_bus.ts';
 import { createOutboxRelay } from '../shared/infra/events/outbox_relay.ts';
 import { FakeNotifier } from '../shared/infra/fake_notifier.ts';
 import { FakePaymentGateway } from '../shared/infra/fake_payment_gateway.ts';
+import { opsRouter } from '../shared/infra/http/ops_router.ts';
 import { actorMiddleware, errorHandler, requestLogMiddleware } from '../shared/infra/http/http.ts';
 import { systemClock } from '../shared/infra/system_clock.ts';
 import type { Persistence } from './persistence.ts';
@@ -24,6 +25,9 @@ export type AppOptions = {
     clock?: Clock;
     outboxRetryDelaySec?: number;
     outboxRetentionHour?: number;
+    outboxLagAlertSec?: number;
+    /** The operator's token; without it the /ops routes do not exist. */
+    opsToken?: string;
     leaseSigningTimeoutMin?: number;
 };
 
@@ -48,6 +52,7 @@ export function buildApp(options: AppOptions) {
         logger: logger.with({ module: 'outbox' }),
         retryDelaySec: options.outboxRetryDelaySec,
         retentionHour: options.outboxRetentionHour,
+        lagAlertSec: options.outboxLagAlertSec,
     });
 
     const identity = createIdentityModule({ accounts: persistence.accounts });
@@ -94,6 +99,9 @@ export function buildApp(options: AppOptions) {
     const app: Express = express();
     app.use(requestLogMiddleware(logger, clock));
     app.use(express.json());
+    if (options.opsToken) {
+        app.use(opsRouter(outbox, options.opsToken));
+    }
     app.use(actorMiddleware(identity.facade));
     for (const module of [identity, property, agency, listing, booking, deal]) {
         app.use(module.router);

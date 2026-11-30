@@ -15,12 +15,15 @@ const { app, booking, deal, outbox } = buildApp({
     holdTtlHour: config.holdTtlHour,
     leaseSigningTimeoutMin: config.leaseSigningTimeoutMin,
     outboxRetentionHour: config.outboxRetentionHour,
+    outboxLagAlertSec: config.outboxLagAlertSec,
+    opsToken: config.opsToken,
     logger,
 });
 const stopHoldExpiry = booking.startHoldExpiry(config.holdSweepSec);
 const stopSigningTimeout = deal.startSigningTimeout(config.signingSweepSec);
 const stopOutbox = outbox.start(config.outboxPollSec);
 const stopOutboxPurge = outbox.startPurge(config.outboxPurgeSec);
+const stopOutboxWatch = outbox.startWatch(config.outboxWatchSec);
 
 const server = app.listen(config.port, () => {
     logger.info('Server started', { port: config.port });
@@ -32,6 +35,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         stopSigningTimeout();
         stopOutbox();
         stopOutboxPurge();
+        stopOutboxWatch();
         server.close(() => void persistence.close());
     });
 }

@@ -71,6 +71,7 @@ export type LogFields = {
     subscriber?: string;
     eventType?: string;
     attempt?: number;
+    ageSec?: number;
     error?: unknown;
 };
 
