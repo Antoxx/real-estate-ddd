@@ -3,7 +3,7 @@ import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/i
 import type { DealRepository } from '../../../application/ports.ts';
 import { Deal, type DealSnapshot } from '../../../domain/deal.ts';
 
-const isBinding = (row: DealSnapshot) => ['signing', 'signed', 'closed'].includes(row.status);
+const isBinding = (row: DealSnapshot) => ['signing', 'signed', 'closing', 'closed'].includes(row.status);
 
 /** Repositories of the context that keep snapshots in memory. */
 export function inMemoryDealPersistence(db: InMemoryDatabase): { deals: DealRepository } {

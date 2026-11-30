@@ -1,5 +1,6 @@
 import type { DateRange, LocalDate } from '../../../shared/kernel/dates.ts';
 import type { AccountId, DealId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
+import type { Money } from '../../../shared/kernel/money.ts';
 
 type DealEvent<TType extends string> = {
     readonly type: TType;
@@ -43,7 +44,20 @@ export type DealSigned = DealEvent<'deal.signed'> & {
     readonly lease: DateRange | null;
 };
 
-/** The handover is confirmed. After a purchase the applicant is the new owner of the property. */
+/**
+ * The owner's side confirmed the handover, and the applicant has to pay: the price, or the
+ * deposit of a lease. The deal is not closed until the money is taken.
+ */
+export type DealPaymentDue = DealEvent<'deal.payment_due'> & {
+    readonly amount: Money;
+};
+
+/** The applicant could not be charged: the deal is signed as before and may be closed again. */
+export type DealClosingFailed = DealEvent<'deal.closing_failed'> & {
+    readonly reason: string;
+};
+
+/** The handover is confirmed and paid. After a purchase the applicant is the new owner of the property. */
 export type DealClosed = DealEvent<'deal.closed'> & {
     readonly kind: 'purchase' | 'lease';
     readonly closedOn: LocalDate;

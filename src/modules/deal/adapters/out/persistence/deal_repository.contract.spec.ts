@@ -90,7 +90,9 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
             deal.sign(now);
             await subject.deals.save(deal);
 
-            deal.close(localDate('2030-02-01'));
+            deal.startClosing();
+            await subject.deals.save(deal);
+            deal.settleClosing(localDate('2030-02-01'));
             await subject.deals.save(deal);
 
             expect((await subject.deals.findById(deal.id))?.status).toBe('closed');

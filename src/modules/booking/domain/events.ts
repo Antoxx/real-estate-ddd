@@ -52,8 +52,21 @@ export type BookingRequested = BookingEvent<'booking.requested'> & {
     readonly holdExpiresAt: string;
 };
 
-/** The stay is agreed: booked at once or accepted by the host. */
+/**
+ * The stay is agreed, by an instant booking or by the host, and now has to be paid. The dates are
+ * taken; the stay is not confirmed until the money is.
+ */
+export type BookingPaymentDue = BookingEvent<'booking.payment_due'> & {
+    readonly amount: Money;
+};
+
+/** The stay is agreed and paid. */
 export type BookingConfirmed = BookingEvent<'booking.confirmed'>;
+
+/** The guest could not be charged: the stay is over before it began, and its dates are free. */
+export type BookingPaymentFailed = BookingEvent<'booking.payment_failed'> & {
+    readonly reason: string;
+};
 
 /** The host declined the request. */
 export type BookingRejected = BookingEvent<'booking.rejected'>;

@@ -34,7 +34,8 @@ export function reserveStay(input: {
     calendar.reserve(
         {
             ref: booking.id,
-            kind: booking.status === 'confirmed' ? 'booking' : 'hold',
+            // A request only holds its dates until the host answers; an agreed stay takes them.
+            kind: booking.status === 'requested' ? 'hold' : 'booking',
             range: booking.range,
             expiresAt: booking.holdExpiresAt,
         },
@@ -43,10 +44,25 @@ export function reserveStay(input: {
     return booking;
 }
 
-/** The host accepts: the request is confirmed and its hold becomes a permanent entry. */
-export function confirmStay(booking: Booking, calendar: Calendar, now: Date): void {
-    booking.confirm(now);
+/**
+ * The host accepts: the stay now waits for its payment, and its hold becomes a permanent entry.
+ * The dates are taken before the money is: a guest who is being charged must not lose them.
+ */
+export function acceptStay(booking: Booking, calendar: Calendar, now: Date): void {
+    booking.accept(now);
     calendar.confirm(booking.id);
+}
+
+/**
+ * The guest could not be charged: the stay is over and its dates are free again. False when the
+ * stay does not wait for a payment, and then nothing is changed.
+ */
+export function failStayPayment(booking: Booking, calendar: Calendar, reason: string): boolean {
+    if (!booking.failPayment(reason)) {
+        return false;
+    }
+    calendar.release(booking.id);
+    return true;
 }
 
 /** The host declines: the request is rejected and its dates are free again. */

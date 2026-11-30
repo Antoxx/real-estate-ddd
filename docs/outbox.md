@@ -356,9 +356,11 @@ curl -X POST -H "X-Ops-Token: $OPS_TOKEN" localhost:3000/ops/outbox/dead/42/retr
 |---|---|---|
 | `deal.signed` | Заявителю | `deal_signed` |
 | `deal.lease_signing_failed` | Заявителю | `deal_signing_failed` |
+| `deal.closing_failed` | Заявителю | `deal_closing_failed` |
 | `deal.closed` | Заявителю | `deal_closed` |
 | `booking.requested` | Хозяину | `booking_requested` |
 | `booking.confirmed` | Гостю | `booking_confirmed` |
+| `booking.payment_failed` | Гостю | `booking_payment_failed` |
 | `booking.rejected` | Гостю | `booking_rejected` |
 | `booking.expired` | Гостю | `booking_expired` |
 | `booking.cancelled`, отменил гость | Хозяину | `booking_cancelled_by_guest` |
@@ -415,8 +417,9 @@ export function subscribeToBookingEvents(events: EventSubscriber, useCases: Noti
 
 ### Откуда события брони
 
-Их записывает агрегат `Booking`: при создании (`booking.requested` или сразу `booking.confirmed`
-для мгновенной брони), при подтверждении, отклонении, отмене и истечении. Для отмены агрегату
+Их записывает агрегат `Booking`: при создании (`booking.requested` или сразу
+`booking.payment_due` для мгновенной брони), при ответе хозяина, оплате или отказе в ней, отмене и
+истечении. `booking.confirmed` теперь значит «согласована и оплачена». Для отмены агрегату
 теперь передают, кто отменил: `booking.cancel(by)`. Ради уведомлений это знание пришлось донести
 от use case до события.
 

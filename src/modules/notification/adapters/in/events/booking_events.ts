@@ -3,6 +3,7 @@ import type {
     BookingCancelled,
     BookingConfirmed,
     BookingExpired,
+    BookingPaymentFailed,
     BookingRejected,
     BookingRequested,
 } from '../../../../booking/events.ts';
@@ -10,7 +11,8 @@ import type { NotificationUseCases } from '../../../application/index.ts';
 import type { Template } from '../../../application/ports.ts';
 import { idempotencyKeyOf, SUBSCRIBER } from './subscriber.ts';
 
-type BookingNews = BookingRequested | BookingConfirmed | BookingRejected | BookingExpired | BookingCancelled;
+type BookingNews =
+    BookingPaymentFailed | BookingRequested | BookingConfirmed | BookingRejected | BookingExpired | BookingCancelled;
 
 /** Who hears about a stay: the side that did not cause the news. */
 export function subscribeToBookingEvents(events: EventSubscriber, useCases: NotificationUseCases): void {
@@ -31,6 +33,11 @@ export function subscribeToBookingEvents(events: EventSubscriber, useCases: Noti
 
     events.subscribeAsync<BookingRequested>(SUBSCRIBER, 'booking.requested', tellHost('booking_requested'));
     events.subscribeAsync<BookingConfirmed>(SUBSCRIBER, 'booking.confirmed', tellGuest('booking_confirmed'));
+    events.subscribeAsync<BookingPaymentFailed>(
+        SUBSCRIBER,
+        'booking.payment_failed',
+        tellGuest('booking_payment_failed'),
+    );
     events.subscribeAsync<BookingRejected>(SUBSCRIBER, 'booking.rejected', tellGuest('booking_rejected'));
     events.subscribeAsync<BookingExpired>(SUBSCRIBER, 'booking.expired', tellGuest('booking_expired'));
     events.subscribeAsync<BookingCancelled>(SUBSCRIBER, 'booking.cancelled', (event, delivery) => {

@@ -3,6 +3,8 @@ import type { BookingRepository, CalendarRepository } from '../../../application
 import { Booking, type BookingSnapshot } from '../../../domain/booking.ts';
 import { Calendar, type CalendarSnapshot } from '../../../domain/calendar.ts';
 
+const ACTIVE = ['requested', 'awaiting_payment', 'confirmed'];
+
 /** Repositories of the context that keep snapshots in memory. */
 export function inMemoryBookingPersistence(db: InMemoryDatabase): {
     bookings: BookingRepository;
@@ -27,12 +29,7 @@ export function inMemoryBookingPersistence(db: InMemoryDatabase): {
                     )
                     .map(Booking.restore),
             findActiveByListing: async (listingId) =>
-                bookings
-                    .find(
-                        (row) =>
-                            row.listingId === listingId && (row.status === 'requested' || row.status === 'confirmed'),
-                    )
-                    .map(Booking.restore),
+                bookings.find((row) => row.listingId === listingId && ACTIVE.includes(row.status)).map(Booking.restore),
         },
         calendars: {
             get: async (listingId) => {

@@ -8,6 +8,7 @@ import type {
 } from '../../shared/application/ports.ts';
 import type { ListingFacade } from '../listing/index.ts';
 import { subscribeToBookingEvents } from './adapters/in/events/booking_events.ts';
+import { subscribeToDealEvents } from './adapters/in/events/deal_events.ts';
 import { dealRouter } from './adapters/in/http/router.ts';
 import { startSigningTimeout } from './adapters/in/scheduler/signing_timeout.ts';
 import { listingCatalog } from './adapters/out/listing_catalog.ts';
@@ -31,6 +32,7 @@ export function createDealModule({ listing, logger, ...deps }: DealModuleDeps) {
     const useCases = dealUseCases({ ...deps, listings: listingCatalog(listing) });
     deps.events.declare(dealEventHistories);
     subscribeToBookingEvents(deps.events, useCases);
+    subscribeToDealEvents(deps.events, useCases);
     return {
         router: dealRouter(useCases),
         giveUpStuckSignings: useCases.giveUpStuckSignings,

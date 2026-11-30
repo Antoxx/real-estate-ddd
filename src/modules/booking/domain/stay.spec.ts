@@ -3,7 +3,7 @@ import { dateRange } from '../../../shared/kernel/dates.ts';
 import { asId } from '../../../shared/kernel/ids.ts';
 import { bookingPolicyFor } from './booking_policy.ts';
 import { Calendar } from './calendar.ts';
-import { cancelStay, confirmStay, expireStay, rejectStay, reserveStay } from './stay.ts';
+import { acceptStay, cancelStay, expireStay, failStayPayment, rejectStay, reserveStay } from './stay.ts';
 
 const now = new Date('2030-01-01T00:00:00Z');
 const afterHold = new Date('2030-01-02T00:00:01Z');
@@ -37,12 +37,12 @@ describe('stay', () => {
         ]);
     });
 
-    it('books the dates of an instant stay at once', () => {
+    it('takes the dates of an instant stay at once, before it is paid', () => {
         const { reserve, entries } = setup('instant');
 
         const booking = reserve('2030-01-10', '2030-01-15');
 
-        expect(booking.status).toBe('confirmed');
+        expect(booking.status).toBe('awaiting_payment');
         expect(entries()).toMatchObject([{ ref: booking.id, kind: 'booking', expiresAt: null }]);
     });
 
@@ -66,17 +66,38 @@ describe('stay', () => {
         const { calendar, reserve, entries } = setup();
         const booking = reserve('2030-01-10', '2030-01-15');
 
-        confirmStay(booking, calendar, now);
+        acceptStay(booking, calendar, now);
 
-        expect(booking.status).toBe('confirmed');
+        expect(booking.status).toBe('awaiting_payment');
         expect(entries()).toMatchObject([{ kind: 'booking', expiresAt: null }]);
+    });
+
+    it('frees the dates of a stay that could not be paid, and only once', () => {
+        const { calendar, reserve, entries } = setup('instant');
+        const booking = reserve('2030-01-10', '2030-01-15');
+        expect(entries()).toMatchObject([{ kind: 'booking' }]);
+
+        expect(failStayPayment(booking, calendar, 'payment_declined')).toBe(true);
+        expect(failStayPayment(booking, calendar, 'payment_declined')).toBe(false);
+
+        expect(booking.status).toBe('payment_failed');
+        expect(entries()).toEqual([]);
+    });
+
+    it('leaves the dates of a paid stay alone when a late refusal arrives', () => {
+        const { calendar, reserve, entries } = setup('instant');
+        const booking = reserve('2030-01-10', '2030-01-15');
+        booking.settlePayment();
+
+        expect(failStayPayment(booking, calendar, 'late')).toBe(false);
+        expect(entries()).toMatchObject([{ kind: 'booking' }]);
     });
 
     it('does not confirm a request whose hold has expired', () => {
         const { calendar, reserve } = setup();
         const booking = reserve('2030-01-10', '2030-01-15');
 
-        expect(() => confirmStay(booking, calendar, afterHold)).toThrow(/expired/);
+        expect(() => acceptStay(booking, calendar, afterHold)).toThrow(/expired/);
     });
 
     it('frees the dates of a rejected or cancelled stay', () => {

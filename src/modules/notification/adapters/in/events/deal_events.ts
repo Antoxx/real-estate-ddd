@@ -1,10 +1,10 @@
 import type { Delivery, EventSubscriber } from '../../../../../shared/application/ports.ts';
-import type { DealClosed, DealSigned, LeaseSigningFailed } from '../../../../deal/events.ts';
+import type { DealClosed, DealClosingFailed, DealSigned, LeaseSigningFailed } from '../../../../deal/events.ts';
 import type { NotificationUseCases } from '../../../application/index.ts';
 import type { Template } from '../../../application/ports.ts';
 import { idempotencyKeyOf, SUBSCRIBER } from './subscriber.ts';
 
-type DealNews = DealSigned | LeaseSigningFailed | DealClosed;
+type DealNews = DealSigned | LeaseSigningFailed | DealClosingFailed | DealClosed;
 
 /**
  * Asynchronous subscriptions: a notification must not slow a deal down, must not be able to
@@ -25,5 +25,6 @@ export function subscribeToDealEvents(events: EventSubscriber, useCases: Notific
         'deal.lease_signing_failed',
         tellApplicant('deal_signing_failed'),
     );
+    events.subscribeAsync<DealClosingFailed>(SUBSCRIBER, 'deal.closing_failed', tellApplicant('deal_closing_failed'));
     events.subscribeAsync<DealClosed>(SUBSCRIBER, 'deal.closed', tellApplicant('deal_closed'));
 }

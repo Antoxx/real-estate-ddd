@@ -22,9 +22,18 @@ const bookingSchema = z
         guestId: idSchema<'Account'>(),
         range: z.strictObject({ from: dateSchema, to: dateSchema }),
         total: moneyOutSchema,
-        status: z.enum(['requested', 'confirmed', 'rejected', 'cancelled', 'expired']),
+        status: z.enum([
+            'requested',
+            'awaiting_payment',
+            'confirmed',
+            'rejected',
+            'cancelled',
+            'expired',
+            'payment_failed',
+        ]),
         holdExpiresAt: z.string().nullable(),
         refund: moneyOutSchema.nullable(),
+        paymentFailure: z.string().nullable(),
     })
     .meta({ id: 'Booking' }) satisfies z.ZodType<BookingSnapshot>;
 

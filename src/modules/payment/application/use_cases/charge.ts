@@ -5,13 +5,16 @@ import { Payment } from '../../domain/payment.ts';
 import type { PaymentContext } from '../ports.ts';
 
 /**
- * Takes the money for one thing from the card the payer put on file, once per reference. It joins
- * the unit of work of whoever asks: a charge that fails undoes what it was for, and the record of
- * a charge is saved together with what was paid for.
+ * Takes the money for one thing from the card the payer put on file. Once per reference on our
+ * side: a thing that is paid is not charged again. Once per `idempotencyKey` on the provider's
+ * side: a try that is repeated after a lost answer takes nothing new.
+ *
+ * It joins the unit of work of whoever asks, so the record of a charge is saved together with
+ * what the charge made true.
  */
 export const charge =
     (ctx: PaymentContext) =>
-    async (input: { payerId: AccountId; amount: Money; reference: string }): Promise<void> => {
+    async (input: { payerId: AccountId; amount: Money; reference: string; idempotencyKey: string }): Promise<void> => {
         if (input.amount.amount === 0 || (await ctx.payments.findByReference(input.reference))) {
             return;
         }
@@ -24,5 +27,6 @@ export const charge =
             cardRef: payer.cardToCharge().ref,
             ...input,
         });
-        await ctx.payments.save(Payment.taken({ ...input, chargeRef }));
+        const { payerId, amount, reference } = input;
+        await ctx.payments.save(Payment.taken({ payerId, amount, reference, chargeRef }));
     };

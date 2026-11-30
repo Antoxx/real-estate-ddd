@@ -97,7 +97,7 @@ export function stripePaymentProvider(options: StripeOptions): PaymentProvider {
             return { ref: method.id, brand: method.card?.brand ?? 'unknown', last4: method.card?.last4 ?? '' };
         },
 
-        charge: async ({ customerRef, cardRef, payerId, amount, reference }) => {
+        charge: async ({ customerRef, cardRef, payerId, amount, reference, idempotencyKey }) => {
             const intent = await post(
                 '/payment_intents',
                 {
@@ -111,9 +111,7 @@ export function stripePaymentProvider(options: StripeOptions): PaymentProvider {
                     'metadata[reference]': reference,
                     'metadata[accountId]': payerId,
                 },
-                // The card is a part of the key: Stripe remembers a decline too, and a payer who
-                // changed the card must not get the old answer.
-                `charge:${reference}:${cardRef}`,
+                idempotencyKey,
             ).catch(cardErrorAs('payment_declined', 'The card was declined'));
             if (intent.status !== 'succeeded') {
                 throw conflict('payment_declined', `The payment did not go through (${intent.status})`);

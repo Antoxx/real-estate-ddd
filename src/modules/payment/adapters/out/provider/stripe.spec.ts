@@ -27,6 +27,7 @@ const charge = {
     payerId: account,
     amount: money(150_000, 'RUB'),
     reference: 'b1',
+    idempotencyKey: 'charge:d1',
 };
 const declined = {
     status: 402,
@@ -71,12 +72,12 @@ describe('Stripe payment provider', () => {
         await expect(needsHolder.provider.saveCard(save)).rejects.toMatchObject({ code: 'card_refused' });
     });
 
-    it('takes the money in minor units, off session, once per reference and card', async () => {
+    it('takes the money in minor units, off session, with the key it was given', async () => {
         const { sent, provider } = stripeAnswering({ body: { id: 'pi_1', status: 'succeeded' } });
 
         expect(await provider.charge(charge)).toBe('pi_1');
         expect(sent[0]?.url).toBe('https://api.stripe.com/v1/payment_intents');
-        expect(sent[0]?.headers['Idempotency-Key']).toBe('charge:b1:pm_1');
+        expect(sent[0]?.headers['Idempotency-Key']).toBe('charge:d1');
         expect(sent[0]?.form).toMatchObject({
             amount: '150000',
             currency: 'rub',

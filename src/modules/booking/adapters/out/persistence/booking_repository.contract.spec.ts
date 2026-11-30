@@ -46,9 +46,9 @@ persistenceContract(
             expect(await expired(new Date(holdEnd.getTime() + 1))).toContain(waiting.id);
         });
 
-        it('does not take a confirmed or an answered booking for an expired hold', async () => {
+        it('does not take an agreed or an answered booking for an expired hold', async () => {
             const [instant, confirmed, rejected] = [booking('instant'), booking('request'), booking('request')];
-            confirmed.confirm(now);
+            confirmed.accept(now);
             rejected.reject();
             for (const saved of [instant, confirmed, rejected]) {
                 await storage().bookings.save(saved);
@@ -63,26 +63,30 @@ persistenceContract(
             expect(expired).not.toContain(rejected.id);
         });
 
-        it('finds the requested and the confirmed bookings of a listing, and no others', async () => {
+        it('finds the bookings of a listing that hold their dates, and no others', async () => {
             const listingId = newId<'Listing'>();
-            const [requested, confirmed, cancelled, rejected, expired, foreign] = [
+            const [requested, awaiting, confirmed, cancelled, unpaid, rejected, expired, foreign] = [
                 booking('request', listingId),
                 booking('instant', listingId),
+                booking('instant', listingId),
+                booking('request', listingId),
                 booking('instant', listingId),
                 booking('request', listingId),
                 booking('request', listingId),
                 booking('instant'),
             ];
+            confirmed.settlePayment();
+            unpaid.failPayment('payment_declined');
             cancelled.cancel('host', '2030-01-01');
             rejected.reject();
             expired.expire(new Date('2030-01-03T00:00:00Z'));
-            for (const saved of [requested, confirmed, cancelled, rejected, expired, foreign]) {
+            for (const saved of [requested, awaiting, confirmed, cancelled, unpaid, rejected, expired, foreign]) {
                 await storage().bookings.save(saved);
             }
 
             const active = await storage().bookings.findActiveByListing(listingId);
 
-            expect(active.map((found) => found.id).sort()).toEqual([requested.id, confirmed.id].sort());
+            expect(active.map((found) => found.id).sort()).toEqual([requested.id, awaiting.id, confirmed.id].sort());
         });
     },
 );

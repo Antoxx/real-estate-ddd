@@ -26,13 +26,14 @@ export type PaymentProvider = {
     openCustomer(accountId: AccountId): Promise<string>;
     /** Keeps the card behind a one-time token for later charges, with the consent of its holder. */
     saveCard(input: { customerRef: string; cardToken: string }): Promise<Card>;
-    /** Takes the money and answers with the provider's name for the charge. Once per reference and card. */
+    /** Takes the money and answers with the provider's name for the charge. Once per `idempotencyKey`. */
     charge(input: {
         customerRef: string;
         cardRef: string;
         payerId: AccountId;
         amount: Money;
         reference: string;
+        idempotencyKey: string;
     }): Promise<string>;
     /** Gives money of a charge back to the card it came from. Once per `idempotencyKey`. */
     refund(input: {

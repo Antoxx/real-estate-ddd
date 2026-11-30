@@ -48,16 +48,64 @@ describe('Deal', () => {
         expect(deal.pullEvents()).toEqual([{ type: 'deal.signed', dealId: deal.id, ...FACTS, lease: null }]);
     });
 
-    it('records the closing of a purchase with the day', () => {
+    const closingPurchase = () => {
+        const deal = agreedDeal(PURCHASE);
+        deal.sign(now);
+        deal.startClosing();
+        deal.pullEvents();
+        return deal;
+    };
+
+    it('asks for the price when the owner confirms the handover, and is not closed yet', () => {
         const deal = agreedDeal(PURCHASE);
         deal.sign(now);
         deal.pullEvents();
 
-        deal.close(localDate('2030-02-01'));
+        deal.startClosing();
 
+        expect(deal.status).toBe('closing');
+        expect(deal.isBinding).toBe(true);
+        expect(deal.pullEvents()).toEqual([
+            { type: 'deal.payment_due', dealId: deal.id, ...FACTS, amount: deal.amountDue },
+        ]);
+        expect(() => deal.startClosing()).toThrow(/Cannot close a closing deal/);
+    });
+
+    it('is closed by the payment, once, and records the day', () => {
+        const deal = closingPurchase();
+
+        expect(deal.settleClosing(localDate('2030-02-01'))).toBe(true);
+        expect(deal.settleClosing(localDate('2030-02-02'))).toBe(false);
+
+        expect(deal.status).toBe('closed');
         expect(deal.pullEvents()).toEqual([
             { type: 'deal.closed', dealId: deal.id, ...FACTS, kind: 'purchase', closedOn: '2030-02-01' },
         ]);
+    });
+
+    it('is signed as before when the applicant cannot be charged, remembers why, and may be closed again', () => {
+        const deal = closingPurchase();
+
+        expect(deal.failClosing('payment_declined')).toBe(true);
+        expect(deal.failClosing('again')).toBe(false);
+
+        expect(deal.toSnapshot()).toMatchObject({ status: 'signed', closingFailure: 'payment_declined' });
+        expect(deal.pullEvents()).toEqual([
+            { type: 'deal.closing_failed', dealId: deal.id, ...FACTS, reason: 'payment_declined' },
+        ]);
+
+        deal.startClosing();
+        expect(deal.toSnapshot()).toMatchObject({ status: 'closing', closingFailure: null });
+    });
+
+    it('takes the outcome of a payment only while it is closing', () => {
+        const deal = agreedDeal(PURCHASE);
+        deal.sign(now);
+        deal.pullEvents();
+
+        expect([deal.settleClosing(localDate('2030-02-01')), deal.failClosing('late')]).toEqual([false, false]);
+        expect(deal.status).toBe('signed');
+        expect(deal.pullEvents()).toEqual([]);
     });
 
     it('hands the events over once', () => {
@@ -102,7 +150,7 @@ describe('signing a lease', () => {
     it('cannot be closed or signed again while it waits', () => {
         const deal = signingLease();
 
-        expect(() => deal.close(localDate('2030-02-01'))).toThrow(/Cannot close a signing deal/);
+        expect(() => deal.startClosing()).toThrow(/Cannot close a signing deal/);
         expect(() => deal.sign(now)).toThrow(/Cannot sign a signing deal/);
         expect(() => deal.withdraw('applicant')).toThrow();
     });

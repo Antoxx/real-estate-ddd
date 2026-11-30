@@ -41,7 +41,11 @@ export type ListingCatalog = Hosting & {
 export type PaymentGateway = {
     /** Whether the account has a way to pay at all. */
     canCharge(payerId: AccountId): Promise<boolean>;
-    charge(charge: { payerId: AccountId; amount: Money; reference: string }): Promise<void>;
+    /**
+     * Takes the money once per `reference`. A `conflict` error when the payer cannot be charged;
+     * any other error means that nobody knows, and the same call may be made again.
+     */
+    charge(charge: { payerId: AccountId; amount: Money; reference: string; idempotencyKey: string }): Promise<void>;
     /** Must pay a refund once per `idempotencyKey`, however many times it is asked. */
     refund(refund: { payeeId: AccountId; amount: Money; reference: string; idempotencyKey: string }): Promise<void>;
 };

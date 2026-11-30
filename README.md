@@ -57,8 +57,8 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 | `POST /listings`, `GET /listings/:id` | Объявление |
 | `GET /listings` | Поиск опубликованных объявлений: `offer_type`, `property_kind`, `currency`, `max_price` (только вместе с `currency`), `city`, `available_from` + `available_to` (свободные даты, только посуточные, срок не короче минимального), `limit`, `after` (курсор следующей страницы). Ответ — `{ items, total, nextCursor }`: по валюте, внутри валюты дешёвые первыми |
 | `POST /listings/:id/{publish,suspend,close}` | Статус объявления |
-| `POST /bookings`, `GET /bookings/:id` | Посуточная бронь |
-| `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена. Ответ на отмену содержит `refund` — сумму, которая вернётся гостю |
+| `POST /bookings`, `GET /bookings/:id` | Посуточная бронь. Мгновенная отвечает статусом `awaiting_payment`; итог оплаты (`confirmed` или `payment_failed`) виден позже в `GET /bookings/:id` |
+| `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена. Принятая заявка отвечает `awaiting_payment`. Ответ на отмену содержит `refund` — сумму, которая вернётся гостю |
 | `POST /deals`, `GET /deals/:id` | Заявка на покупку или аренду |
-| `POST /deals/:id/{agree,sign,close,withdraw}` | Ход сделки. Подписание аренды отвечает статусом `signing`; итог (`signed` или возврат в `terms_agreed` с `signingFailure`) виден позже в `GET /deals/:id` |
+| `POST /deals/:id/{agree,sign,close,withdraw}` | Ход сделки. Подписание аренды отвечает статусом `signing`; итог (`signed` или возврат в `terms_agreed` с `signingFailure`) виден позже в `GET /deals/:id`. Закрытие так же отвечает `closing`; итог — `closed` или возврат в `signed` с `closingFailure` |
 | `GET /ops/outbox`, `GET /ops/outbox/dead`, `POST /ops/outbox/dead/:id/retry`, `POST /ops/search/rebuild` | Служебные: состояние очереди событий и пересборка read-модели поиска. Существуют, только если задан `OPS_TOKEN`; требуют заголовок `X-Ops-Token` |

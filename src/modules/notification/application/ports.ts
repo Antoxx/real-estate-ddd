@@ -3,9 +3,11 @@ import type { AccountId, ListingId } from '../../../shared/kernel/ids.ts';
 export type Template =
     | 'deal_signed'
     | 'deal_signing_failed'
+    | 'deal_closing_failed'
     | 'deal_closed'
     | 'booking_requested'
     | 'booking_confirmed'
+    | 'booking_payment_failed'
     | 'booking_rejected'
     | 'booking_expired'
     | 'booking_cancelled_by_guest'

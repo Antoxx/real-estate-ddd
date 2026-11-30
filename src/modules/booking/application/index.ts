@@ -4,6 +4,7 @@ import { cancelBooking, cancelStaysOfSoldProperty } from './use_cases/cancel_boo
 import { decideBooking } from './use_cases/decide_booking.ts';
 import { expireStaleHolds } from './use_cases/expire_stale_holds.ts';
 import { getBooking } from './use_cases/get_booking.ts';
+import { payForStay } from './use_cases/pay_for_stay.ts';
 import { refundCancelledStay } from './use_cases/refund_cancelled_stay.ts';
 import { republishTakenDates } from './use_cases/republish_taken_dates.ts';
 import { requestBooking } from './use_cases/request_booking.ts';
@@ -18,6 +19,7 @@ export const bookingUseCases = (ctx: BookingContext) => ({
     reserveDatesForLease: reserveDatesForLease(ctx),
     releaseDatesOfLease: releaseDatesOfLease(ctx),
     getBooking: getBooking(ctx),
+    payForStay: payForStay(ctx),
     refundCancelledStay: refundCancelledStay(ctx),
     republishTakenDates: republishTakenDates(ctx),
 });

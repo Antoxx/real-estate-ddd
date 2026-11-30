@@ -3,14 +3,23 @@ import { addMonths, localDate, type DateRange, type LocalDate } from '../../../s
 import { conflict, invariant } from '../../../shared/kernel/errors.ts';
 import { newId, type AccountId, type DealId, type ListingId, type PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
-import type { DealClosed, DealSigned, LeaseDatesNotNeeded, LeaseSigningFailed, LeaseSigningStarted } from './events.ts';
+import type {
+    DealClosed,
+    DealClosingFailed,
+    DealPaymentDue,
+    DealSigned,
+    LeaseDatesNotNeeded,
+    LeaseSigningFailed,
+    LeaseSigningStarted,
+} from './events.ts';
 import { reservationRef } from './reservation_ref.ts';
 
 export type DealTerms =
     | { kind: 'purchase'; price: Money }
     | { kind: 'lease'; monthlyRent: Money; deposit: Money; startDate: LocalDate; months: number };
 
-export type DealStatus = 'applied' | 'terms_agreed' | 'signing' | 'signed' | 'closed' | 'rejected' | 'cancelled';
+export type DealStatus =
+    'applied' | 'terms_agreed' | 'signing' | 'signed' | 'closing' | 'closed' | 'rejected' | 'cancelled';
 
 export type DealSnapshot = {
     listingId: ListingId;
@@ -24,6 +33,8 @@ export type DealSnapshot = {
     signingFailure: string | null;
     /** How many times the signing of a lease has been started; names the current attempt. */
     signingAttempt: number;
+    /** Why the last attempt to close failed: the applicant could not be charged. Null when none has failed. */
+    closingFailure: string | null;
 } & Snapshot<DealId>;
 
 /**
@@ -33,6 +44,9 @@ export type DealSnapshot = {
  * A lease is signed in two steps: terms_agreed -> signing -> signed. While it is `signing`, the
  * booking context reserves the dates of the term; a refusal or a silence takes the deal back to
  * terms_agreed.
+ *
+ * A deal is closed in two steps as well: signed -> closing -> closed. While it is `closing`, the
+ * applicant is being charged; a refusal takes the deal back to signed.
  */
 export class Deal extends AggregateRoot<DealId> {
     #status: DealStatus;
@@ -42,6 +56,8 @@ export class Deal extends AggregateRoot<DealId> {
     #signingFailure: string | null;
 
     #signingAttempt: number;
+
+    #closingFailure: string | null;
 
     private constructor(
         id: DealId,
@@ -54,12 +70,14 @@ export class Deal extends AggregateRoot<DealId> {
         signingStartedAt: string | null = null,
         signingFailure: string | null = null,
         signingAttempt = 0,
+        closingFailure: string | null = null,
     ) {
         super(id, version);
         this.#status = status;
         this.#signingStartedAt = signingStartedAt;
         this.#signingFailure = signingFailure;
         this.#signingAttempt = signingAttempt;
+        this.#closingFailure = closingFailure;
     }
 
     /** Starts a deal from an application; a lease must start today or later and last the minimal term. */
@@ -96,6 +114,7 @@ export class Deal extends AggregateRoot<DealId> {
             s.signingStartedAt,
             s.signingFailure,
             s.signingAttempt,
+            s.closingFailure,
         );
     }
 
@@ -108,11 +127,12 @@ export class Deal extends AggregateRoot<DealId> {
     }
 
     /**
-     * A deal that is being signed, signed or closed takes the listing: no other deal for it may
-     * be signed. A lease takes it as soon as its signing starts, not when the dates are confirmed.
+     * A deal that is being signed, signed, being closed or closed takes the listing: no other deal
+     * for it may be signed. A lease takes it as soon as its signing starts, not when the dates are
+     * confirmed.
      */
     get isBinding(): boolean {
-        return this.#status === 'signing' || this.#status === 'signed' || this.#status === 'closed';
+        return this.#isSigned || this.#status === 'signing';
     }
 
     /** The owner's side accepts the application. */
@@ -156,7 +176,7 @@ export class Deal extends AggregateRoot<DealId> {
             this.#status = 'signed';
             this.#signingStartedAt = null;
             this.#recordSigned();
-        } else if (!isCurrent || (this.#status !== 'signed' && this.#status !== 'closed')) {
+        } else if (!isCurrent || !this.#isSigned) {
             const event: LeaseDatesNotNeeded = {
                 ...this.#facts('deal.lease_dates_not_needed'),
                 reservationRef: reservationRef(this.id, attempt),
@@ -192,11 +212,41 @@ export class Deal extends AggregateRoot<DealId> {
         return this.#signingStartedAt !== null && this.#signingStartedAt <= deadline.toISOString();
     }
 
-    /** The owner's side confirms the payment and the handover. */
-    close(today: LocalDate): void {
-        this.#move('close', ['signed'], 'closed');
+    /**
+     * The owner's side confirms the handover. The deal starts to wait for the applicant's payment;
+     * `settleClosing` or `failClosing` ends the wait.
+     */
+    startClosing(): void {
+        this.#move('close', ['signed'], 'closing');
+        this.#closingFailure = null;
+        const event: DealPaymentDue = { ...this.#facts('deal.payment_due'), amount: this.amountDue };
+        this.record(event);
+    }
+
+    /** The applicant is charged: the deal is closed. False when the deal does not wait for a payment. */
+    settleClosing(today: LocalDate): boolean {
+        if (this.#status !== 'closing') {
+            return false;
+        }
+        this.#status = 'closed';
         const event: DealClosed = { ...this.#facts('deal.closed'), kind: this.terms.kind, closedOn: today };
         this.record(event);
+        return true;
+    }
+
+    /**
+     * The applicant could not be charged: the deal is signed as before and may be closed again.
+     * False when the deal does not wait for a payment.
+     */
+    failClosing(reason: string): boolean {
+        if (this.#status !== 'closing') {
+            return false;
+        }
+        this.#status = 'signed';
+        this.#closingFailure = reason;
+        const event: DealClosingFailed = { ...this.#facts('deal.closing_failed'), reason };
+        this.record(event);
+        return true;
     }
 
     /** `by` decides how the deal ends: the applicant cancels, the owner's side rejects. */
@@ -230,7 +280,12 @@ export class Deal extends AggregateRoot<DealId> {
             signingStartedAt: this.#signingStartedAt,
             signingFailure: this.#signingFailure,
             signingAttempt: this.#signingAttempt,
+            closingFailure: this.#closingFailure,
         };
+    }
+
+    get #isSigned(): boolean {
+        return this.#status === 'signed' || this.#status === 'closing' || this.#status === 'closed';
     }
 
     #recordSigned(): void {

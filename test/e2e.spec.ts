@@ -95,8 +95,29 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             await call('post', `/listings/${id}/publish`, as);
             return id;
         };
-        const book = (as: string, listingId: string, from: string, to: string, expected = 201) =>
+        /**
+         * Asks for dates and waits for what follows after the commit, the payment above all: the
+         * answer of the request itself says `awaiting_payment` for an instant booking.
+         */
+        const askFor = (as: string, listingId: string, from: string, to: string, expected = 201) =>
             call('post', '/bookings', as, { listingId, from, to }, expected);
+        const book = async (as: string, listingId: string, from: string, to: string, expected = 201) => {
+            const asked = await askFor(as, listingId, from, to, expected);
+            if (expected !== 201) {
+                return asked;
+            }
+            await system.outbox.drain();
+            return call('get', `/bookings/${asked.id}`, as);
+        };
+        /**
+         * The owner's side closes a deal; the answer is the deal after the payment was tried. Once
+         * a purchase is closed the seller is a stranger to it, so the applicant reads it then.
+         */
+        const close = async (as: string, dealId: string, readAs = as) => {
+            expect((await call('post', `/deals/${dealId}/close`, as)).status).toBe('closing');
+            await system.outbox.drain();
+            return call('get', `/deals/${dealId}`, readAs);
+        };
 
         it('answers 400 to a malformed JSON body', async () => {
             const response = await request(system.app)
@@ -217,8 +238,14 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             expect(refused.error.code).toBe('dates_unavailable');
             await call('post', `/bookings/${booking.id}/confirm`, guest, undefined, 403);
 
-            const confirmed = await call('post', `/bookings/${booking.id}/confirm`, owner);
-            expect(confirmed.status).toBe('confirmed');
+            // The host's answer agrees the stay; it is confirmed when the guest is charged.
+            const accepted = await call('post', `/bookings/${booking.id}/confirm`, owner);
+            expect(accepted.status).toBe('awaiting_payment');
+            expect(system.payments.charges.filter((taken) => taken.reference === booking.id)).toEqual([]);
+            await book(rival, listingId, '2030-01-12', '2030-01-14', 409);
+
+            await system.outbox.drain();
+            expect((await call('get', `/bookings/${booking.id}`, guest)).status).toBe('confirmed');
             expect(system.payments.charges).toContainEqual({
                 payerId: guest,
                 amount: RUB(2_500_000),
@@ -288,7 +315,12 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 expect((await book(guest, listingId, '2030-03-01', '2030-03-04')).status).toBe('requested');
             });
 
-            it('leaves no booking and no taken dates behind a declined card', async () => {
+            const toldOf = (subject: string, recipientId: string) =>
+                system.notifier.sent
+                    .filter((sent) => sent.subject === subject && sent.recipientId === recipientId)
+                    .map((sent) => sent.template);
+
+            it('ends an instant booking whose card is declined, tells the guest and frees the dates', async () => {
                 const [owner, broke, guest] = [
                     await account('owner'),
                     await account('broke', DECLINED),
@@ -296,28 +328,132 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 ];
                 const listingId = await listing(owner, await property(owner), shortTerm('instant'));
 
-                const declined = await book(broke, listingId, '2030-03-01', '2030-03-04', 409);
+                // The dates are taken while the money is on its way: nobody else gets them meanwhile.
+                const asked = await askFor(broke, listingId, '2030-03-01', '2030-03-04');
+                expect(asked.status).toBe('awaiting_payment');
+                await askFor(guest, listingId, '2030-03-01', '2030-03-04', 409);
 
-                expect(declined.error.code).toBe('payment_declined');
+                await system.outbox.drain();
+
+                expect(await call('get', `/bookings/${asked.id}`, broke)).toMatchObject({
+                    status: 'payment_failed',
+                    paymentFailure: 'payment_declined',
+                });
+                expect(toldOf(asked.id, broke)).toEqual(['booking_payment_failed']);
+                expect(chargesFor(asked.id)).toEqual([]);
                 expect((await book(guest, listingId, '2030-03-01', '2030-03-04')).status).toBe('confirmed');
             });
 
-            it('keeps a request waiting when the card is declined at confirmation, and takes the money once after a new card', async () => {
+            it('ends a request the host accepted when the card is declined', async () => {
                 const [owner, guest] = [await account('owner'), await account('guest', DECLINED)];
                 const listingId = await listing(owner, await property(owner), shortTerm('request'));
                 const booking = await book(guest, listingId, '2030-03-01', '2030-03-04');
 
-                const declined = await call('post', `/bookings/${booking.id}/confirm`, owner, undefined, 409);
-                expect(declined.error.code).toBe('payment_declined');
-                expect((await call('get', `/bookings/${booking.id}`, guest)).status).toBe('requested');
+                expect((await call('post', `/bookings/${booking.id}/confirm`, owner)).status).toBe('awaiting_payment');
+                await system.outbox.drain();
 
+                expect((await call('get', `/bookings/${booking.id}`, guest)).status).toBe('payment_failed');
+                expect(toldOf(booking.id, guest)).toEqual(['booking_payment_failed']);
+                await call('post', `/bookings/${booking.id}/confirm`, owner, undefined, 409);
+                // A new card does not bring the stay back: the guest asks again.
                 await call('post', '/payment-methods', guest, { token: 'pm_card_visa' });
-                await call('post', `/bookings/${booking.id}/confirm`, owner);
+                expect((await book(guest, listingId, '2030-03-01', '2030-03-04')).status).toBe('requested');
+            });
 
-                expect((await call('get', `/bookings/${booking.id}`, guest)).status).toBe('confirmed');
-                expect(chargesFor(booking.id)).toEqual([
-                    { payerId: guest, amount: RUB(1_500_000), reference: booking.id },
-                ]);
+            it('does not let a stay be called off while it is being paid for', async () => {
+                const [owner, guest] = [await account('owner'), await account('guest')];
+                const listingId = await listing(owner, await property(owner), shortTerm('instant'));
+                const asked = await askFor(guest, listingId, '2030-03-01', '2030-03-04');
+
+                const early = await call('post', `/bookings/${asked.id}/cancel`, guest, undefined, 409);
+                await system.outbox.drain();
+
+                expect(early.error.code).toBe('payment_in_progress');
+                expect((await call('post', `/bookings/${asked.id}/cancel`, guest)).status).toBe('cancelled');
+            });
+
+            it('charges once when the answer of the provider is lost and the payment is tried again', async () => {
+                const [owner, guest] = [await account('owner'), await account('guest')];
+                const listingId = await listing(owner, await property(owner), shortTerm('instant'));
+                await system.outbox.drain();
+                const startedAt = clock.time;
+
+                // The money is taken, the answer is not heard: the stay keeps waiting.
+                system.payments.lostChargeAnswersLeft = 1;
+                const stay = await book(guest, listingId, '2030-03-01', '2030-03-04');
+                expect(stay.status).toBe('awaiting_payment');
+                expect(chargesFor(stay.id)).toHaveLength(1);
+
+                clock.time = new Date(startedAt.getTime() + 60_000);
+                await system.outbox.drain();
+
+                expect((await call('get', `/bookings/${stay.id}`, guest)).status).toBe('confirmed');
+                expect(chargesFor(stay.id)).toEqual([{ payerId: guest, amount: RUB(1_500_000), reference: stay.id }]);
+                clock.time = startedAt;
+            });
+
+            const signedSale = async (owner: string, buyer: string, propertyId: string) => {
+                const saleId = await listing(owner, propertyId, { type: 'sale', price: RUB(700_000_000) });
+                const deal = await call('post', '/deals', buyer, { listingId: saleId });
+                await call('post', `/deals/${deal.id}/agree`, owner);
+                await call('post', `/deals/${deal.id}/sign`, buyer);
+                return deal.id as string;
+            };
+
+            it('keeps a deal signed and the property with its owner when the buyer cannot be charged', async () => {
+                const [owner, buyer] = [await account('owner'), await account('buyer', DECLINED)];
+                const propertyId = await property(owner);
+                const dealId = await signedSale(owner, buyer, propertyId);
+
+                expect(await close(owner, dealId)).toMatchObject({
+                    status: 'signed',
+                    closingFailure: 'payment_declined',
+                });
+                expect((await call('get', `/properties/${propertyId}`)).ownerId).toBe(owner);
+                expect(toldOf(dealId, buyer)).toEqual(['deal_signed', 'deal_closing_failed']);
+
+                // With a card that works the same deal closes, and the buyer pays once.
+                await call('post', '/payment-methods', buyer, { token: 'pm_card_visa' });
+                expect(await close(owner, dealId, buyer)).toMatchObject({ status: 'closed', closingFailure: null });
+                expect((await call('get', `/properties/${propertyId}`)).ownerId).toBe(buyer);
+                expect(chargesFor(dealId)).toEqual([{ payerId: buyer, amount: RUB(700_000_000), reference: dealId }]);
+            });
+
+            it('says so when a buyer without a card cannot pay', async () => {
+                const [owner, buyer] = [await account('owner'), await account('buyer', null)];
+                const dealId = await signedSale(owner, buyer, await property(owner));
+
+                expect((await close(owner, dealId)).closingFailure).toBe('no_payment_method');
+            });
+
+            it('closes a sale after the retry when a stay of the property was still being paid for', async () => {
+                const [owner, guest, buyer] = [await account('owner'), await account('guest'), await account('buyer')];
+                const propertyId = await property(owner);
+                const rentId = await listing(owner, propertyId, shortTerm('instant'));
+                const dealId = await signedSale(owner, buyer, propertyId);
+                await system.outbox.drain();
+                const startedAt = clock.time;
+
+                // The stay is charged, but nobody heard the answer: it still awaits its payment
+                // when the sale tries to cancel it, so the closing steps back and waits as well.
+                system.payments.lostChargeAnswersLeft = 1;
+                const stay = await askFor(guest, rentId, '2030-06-01', '2030-06-05');
+                expect((await close(owner, dealId)).status).toBe('closing');
+                expect((await call('get', `/properties/${propertyId}`)).ownerId).toBe(owner);
+
+                clock.time = new Date(startedAt.getTime() + 60_000);
+                await system.outbox.drain();
+
+                expect((await call('get', `/deals/${dealId}`, buyer)).status).toBe('closed');
+                expect((await call('get', `/properties/${propertyId}`)).ownerId).toBe(buyer);
+                expect(await call('get', `/bookings/${stay.id}`, guest)).toMatchObject({
+                    status: 'cancelled',
+                    refund: stay.total,
+                });
+                // The buyer was asked for the money twice and paid once.
+                expect(chargesFor(dealId)).toHaveLength(1);
+                expect(chargesFor(stay.id)).toHaveLength(1);
+                clock.time = startedAt;
             });
         });
 
@@ -585,8 +721,14 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             await call('post', `/deals/${deal.id}/agree`, buyer, undefined, 403);
             await call('post', `/deals/${deal.id}/agree`, owner);
             await call('post', `/deals/${deal.id}/sign`, buyer);
-            expect((await call('post', `/deals/${deal.id}/close`, owner)).status).toBe('closed');
+            // Until the buyer has paid, nothing is handed over.
+            expect((await call('post', `/deals/${deal.id}/close`, owner)).status).toBe('closing');
+            expect((await call('get', `/properties/${propertyId}`)).ownerId).toBe(owner);
+            expect((await call('get', `/bookings/${stay.id}`, guest)).status).toBe('confirmed');
+            await call('post', `/deals/${deal.id}/close`, owner, undefined, 409);
 
+            await system.outbox.drain();
+            expect((await call('get', `/deals/${deal.id}`, buyer)).status).toBe('closed');
             expect((await call('get', `/properties/${propertyId}`)).ownerId).toBe(buyer);
             expect((await call('get', `/listings/${saleId}`)).status).toBe('closed');
             expect((await call('get', `/listings/${rentId}`)).status).toBe('closed');
@@ -620,8 +762,8 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
         it('tells the host about a request and the guest about the answer', async () => {
             const [owner, guest] = [await account('owner'), await account('guest')];
             const listingId = await listing(owner, await property(owner), shortTerm('request'));
-            const accepted = await book(guest, listingId, '2031-01-10', '2031-01-15');
-            const declined = await book(guest, listingId, '2031-02-10', '2031-02-15');
+            const accepted = await askFor(guest, listingId, '2031-01-10', '2031-01-15');
+            const declined = await askFor(guest, listingId, '2031-02-10', '2031-02-15');
 
             expect(toldAbout(accepted.id, owner)).toEqual([]);
             await system.outbox.drain();
@@ -832,8 +974,7 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             // The provider is down: the deal closes anyway, and the news arrives with the retry.
             system.notifier.failuresLeft = 1;
             const startedAt = clock.time;
-            expect((await call('post', `/deals/${deal.id}/close`, owner)).status).toBe('closed');
-            await system.outbox.drain();
+            expect((await close(owner, deal.id, buyer)).status).toBe('closed');
             expect(told()).toEqual(['deal_signed']);
 
             clock.time = new Date(startedAt.getTime() + 60_000);

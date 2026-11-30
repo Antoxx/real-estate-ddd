@@ -1557,7 +1557,7 @@
     },
     "/deals/{id}/close": {
       "post": {
-        "summary": "The owner's side confirms the handover; the applicant is charged",
+        "summary": "The owner's side confirms the handover. Answers `closing`; the deal is closed once the applicant is charged",
         "tags": [
           "Deals"
         ],
@@ -1889,10 +1889,12 @@
             "type": "string",
             "enum": [
               "requested",
+              "awaiting_payment",
               "confirmed",
               "rejected",
               "cancelled",
-              "expired"
+              "expired",
+              "payment_failed"
             ]
           },
           "holdExpiresAt": {
@@ -1910,6 +1912,12 @@
                 "type": "null"
               }
             ]
+          },
+          "paymentFailure": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1921,7 +1929,8 @@
           "total",
           "status",
           "holdExpiresAt",
-          "refund"
+          "refund",
+          "paymentFailure"
         ],
         "additionalProperties": false
       },
@@ -2021,6 +2030,7 @@
               "terms_agreed",
               "signing",
               "signed",
+              "closing",
               "closed",
               "rejected",
               "cancelled"
@@ -2042,6 +2052,12 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "closingFailure": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2054,7 +2070,8 @@
           "status",
           "signingStartedAt",
           "signingFailure",
-          "signingAttempt"
+          "signingAttempt",
+          "closingFailure"
         ],
         "additionalProperties": false
       },

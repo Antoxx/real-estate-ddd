@@ -2,12 +2,13 @@ export type BookingMode = 'instant' | 'request';
 
 /** How a booking starts. The owner picks the mode for each listing. */
 export type BookingPolicy = {
-    readonly initialStatus: 'requested' | 'confirmed';
+    /** A request waits for the host; an instant booking is agreed at once and waits only for the money. */
+    readonly initialStatus: 'requested' | 'awaiting_payment';
     /** When the dates stop being held if the owner does not answer; null when nothing waits. */
     holdExpiresAt(now: Date): Date | null;
 };
 
-const INSTANT_BOOKING: BookingPolicy = { initialStatus: 'confirmed', holdExpiresAt: () => null };
+const INSTANT_BOOKING: BookingPolicy = { initialStatus: 'awaiting_payment', holdExpiresAt: () => null };
 
 const onRequest = (holdTtlHour: number): BookingPolicy => ({
     initialStatus: 'requested',

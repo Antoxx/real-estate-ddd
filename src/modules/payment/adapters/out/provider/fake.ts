@@ -11,8 +11,7 @@ export const DECLINED_CARD_TOKEN = 'pm_card_chargeCustomerFail';
 
 /**
  * Stands in for a payment provider: remembers the charges and the refunds and moves no money.
- * Like a real provider, it takes a charge once per reference and card, pays a refund once per
- * idempotency key, and declines the card that is made to be declined.
+ * Like a real provider, it takes a charge and pays a refund once per idempotency key, and declines the card that is made to be declined.
  */
 export class FakePaymentProvider implements PaymentProvider {
     readonly charges: FakeCharge[] = [];
@@ -22,7 +21,12 @@ export class FakePaymentProvider implements PaymentProvider {
     /** How many of the next refunds are paid and then reported as failed, to see a retry. */
     lostAnswersLeft = 0;
 
+    /** The same for the next charges: the money is taken, and the answer never arrives. */
+    lostChargeAnswersLeft = 0;
+
     #cards = 0;
+
+    readonly #chargeKeys = new Set<string>();
 
     /** The same account always gets the same name. */
     async openCustomer(accountId: AccountId): Promise<string> {
@@ -43,15 +47,25 @@ export class FakePaymentProvider implements PaymentProvider {
     }
 
     /** Records the charge instead of sending it to a provider. */
-    async charge(input: { cardRef: string; payerId: AccountId; amount: Money; reference: string }): Promise<string> {
+    async charge(input: {
+        cardRef: string;
+        payerId: AccountId;
+        amount: Money;
+        reference: string;
+        idempotencyKey: string;
+    }): Promise<string> {
         if (input.cardRef.startsWith('fake_card_declined')) {
             throw conflict('payment_declined', 'The card was declined');
         }
-        const chargeRef = `fake_charge_${input.reference}_${input.cardRef}`;
-        if (!this.charges.some((taken) => taken.reference === input.reference)) {
+        if (!this.#chargeKeys.has(input.idempotencyKey)) {
+            this.#chargeKeys.add(input.idempotencyKey);
             this.charges.push({ payerId: input.payerId, amount: input.amount, reference: input.reference });
         }
-        return chargeRef;
+        if (this.lostChargeAnswersLeft > 0) {
+            this.lostChargeAnswersLeft -= 1;
+            throw new Error('The answer of the payment provider was lost');
+        }
+        return `fake_charge_${input.idempotencyKey}`;
     }
 
     /** Records the refund unless one with the same key is already there. */

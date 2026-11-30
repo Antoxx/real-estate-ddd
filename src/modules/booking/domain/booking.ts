@@ -9,12 +9,15 @@ import type {
     BookingCancelled,
     BookingConfirmed,
     BookingExpired,
+    BookingPaymentDue,
+    BookingPaymentFailed,
     BookingRejected,
     BookingRequested,
     CancelledBy,
 } from './events.ts';
 
-export type BookingStatus = 'requested' | 'confirmed' | 'rejected' | 'cancelled' | 'expired';
+export type BookingStatus =
+    'requested' | 'awaiting_payment' | 'confirmed' | 'rejected' | 'cancelled' | 'expired' | 'payment_failed';
 
 export type BookingSnapshot = {
     listingId: ListingId;
@@ -25,14 +28,26 @@ export type BookingSnapshot = {
     holdExpiresAt: string | null;
     /** What goes back to the guest after a cancellation; null while the stay is not cancelled. */
     refund: Money | null;
+    /** Why the guest could not be charged; null unless the stay ended as `payment_failed`. */
+    paymentFailure: string | null;
 } & Snapshot<BookingId>;
 
-/** A guest's stay. requested -> confirmed | rejected | expired; requested | confirmed -> cancelled. */
+/**
+ * A guest's stay. requested -> awaiting_payment | rejected | expired; an instant booking starts
+ * as awaiting_payment. awaiting_payment -> confirmed | payment_failed; requested | confirmed ->
+ * cancelled.
+ *
+ * While a stay awaits its payment, only the outcome of the payment may change it: money may be
+ * on its way, and nobody can call the stay off before it is known whether there is anything to
+ * give back.
+ */
 export class Booking extends AggregateRoot<BookingId> {
     #status: BookingStatus;
     #holdUntil: string | null;
 
     #refund: Money | null;
+
+    #paymentFailure: string | null;
 
     private constructor(
         id: BookingId,
@@ -44,11 +59,13 @@ export class Booking extends AggregateRoot<BookingId> {
         status: BookingStatus,
         holdUntil: string | null,
         refund: Money | null = null,
+        paymentFailure: string | null = null,
     ) {
         super(id, version);
         this.#status = status;
         this.#holdUntil = holdUntil;
         this.#refund = refund;
+        this.#paymentFailure = paymentFailure;
     }
 
     /**
@@ -82,8 +99,7 @@ export class Booking extends AggregateRoot<BookingId> {
             holdExpiresAt,
         );
         if (holdExpiresAt === null) {
-            const event: BookingConfirmed = booking.#facts('booking.confirmed');
-            booking.record(event);
+            booking.#recordPaymentDue();
         } else {
             const event: BookingRequested = { ...booking.#facts('booking.requested'), holdExpiresAt };
             booking.record(event);
@@ -103,6 +119,8 @@ export class Booking extends AggregateRoot<BookingId> {
             s.status,
             s.holdExpiresAt,
             s.refund,
+            // Stays stored before payments could fail have no such field.
+            s.paymentFailure ?? null,
         );
     }
 
@@ -114,19 +132,46 @@ export class Booking extends AggregateRoot<BookingId> {
         return this.#holdUntil;
     }
 
+    /** Whether the stay still holds its dates: asked for, agreed or confirmed. */
     get isActive(): boolean {
-        return this.#status === 'requested' || this.#status === 'confirmed';
+        return this.#status === 'requested' || this.#status === 'awaiting_payment' || this.#status === 'confirmed';
     }
 
-    /** The host accepts the request; too late once the hold has expired. */
-    confirm(now: Date): void {
-        this.#assertStatus('confirm', 'requested');
+    get isAwaitingPayment(): boolean {
+        return this.#status === 'awaiting_payment';
+    }
+
+    /** The host accepts the request; too late once the hold has expired. The stay now waits for the money. */
+    accept(now: Date): void {
+        this.#assertStatus('accept', 'requested');
         if (this.#isHoldExpired(now)) {
             throw conflict('hold_expired', 'The booking request has expired');
         }
-        this.#finish('confirmed');
+        this.#finish('awaiting_payment');
+        this.#recordPaymentDue();
+    }
+
+    /** The guest is charged: the stay is confirmed. False when the stay does not wait for a payment. */
+    settlePayment(): boolean {
+        if (this.#status !== 'awaiting_payment') {
+            return false;
+        }
+        this.#status = 'confirmed';
         const event: BookingConfirmed = this.#facts('booking.confirmed');
         this.record(event);
+        return true;
+    }
+
+    /** The guest could not be charged: the stay is over. False when the stay does not wait for a payment. */
+    failPayment(reason: string): boolean {
+        if (this.#status !== 'awaiting_payment') {
+            return false;
+        }
+        this.#status = 'payment_failed';
+        this.#paymentFailure = reason;
+        const event: BookingPaymentFailed = { ...this.#facts('booking.payment_failed'), reason };
+        this.record(event);
+        return true;
     }
 
     /** The host declines the request. */
@@ -143,6 +188,9 @@ export class Booking extends AggregateRoot<BookingId> {
      * the guest; a request was not paid yet, so nothing does.
      */
     cancel(by: CancelledBy, today: LocalDate): void {
+        if (this.#status === 'awaiting_payment') {
+            throw conflict('payment_in_progress', 'The stay is being paid for; try again in a moment');
+        }
         this.#assertStatus('cancel', 'requested', 'confirmed');
         const paid = this.#status === 'confirmed' ? this.total : nothing(this.total.currency);
         this.#refund = refundFor({ paid, by, daysBeforeArrival: daysBetween(today, this.range.from) });
@@ -174,7 +222,13 @@ export class Booking extends AggregateRoot<BookingId> {
             status: this.#status,
             holdExpiresAt: this.#holdUntil,
             refund: this.#refund,
+            paymentFailure: this.#paymentFailure,
         };
+    }
+
+    #recordPaymentDue(): void {
+        const event: BookingPaymentDue = { ...this.#facts('booking.payment_due'), amount: this.total };
+        this.record(event);
     }
 
     #facts<TType extends string>(type: TType) {

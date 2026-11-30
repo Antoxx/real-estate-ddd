@@ -14,8 +14,9 @@ export type RequestBookingInput = {
 };
 
 /**
- * The guest asks for dates. With instant booking the stay is confirmed and paid at once;
- * otherwise the dates are held until the owner answers or the hold expires.
+ * The guest asks for dates. With instant booking the dates are taken at once and the stay waits
+ * for its payment; otherwise the dates are held until the owner answers or the hold expires.
+ * Nobody is charged here: `booking.payment_due` asks for the money after the commit.
  */
 export const requestBooking =
     (ctx: BookingContext) =>
@@ -25,8 +26,8 @@ export const requestBooking =
             if (!listing) {
                 throw conflict('listing_not_bookable', 'The listing is not open for short-term booking');
             }
-            // A stay is paid when it is confirmed, maybe days later and without the guest around:
-            // better to refuse now than to let the host confirm what cannot be paid.
+            // A stay is paid later and without the guest around: better to refuse now than to let
+            // the host accept what cannot be paid.
             if (!(await ctx.payments.canCharge(actor.accountId))) {
                 throw conflict('no_payment_method', 'Put a card on file before booking');
             }
@@ -45,12 +46,5 @@ export const requestBooking =
             await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);
             await ctx.events.publish(booking.pullEvents());
-            if (booking.status === 'confirmed') {
-                await ctx.payments.charge({
-                    payerId: booking.guestId,
-                    amount: booking.total,
-                    reference: booking.id,
-                });
-            }
             return booking.toSnapshot();
         });

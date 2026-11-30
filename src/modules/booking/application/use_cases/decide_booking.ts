@@ -3,10 +3,13 @@ import { notFound } from '../../../../shared/kernel/errors.ts';
 import type { BookingId } from '../../../../shared/kernel/ids.ts';
 import type { BookingSnapshot } from '../../domain/booking.ts';
 import { assertHost } from '../../domain/participants.ts';
-import { confirmStay, rejectStay } from '../../domain/stay.ts';
+import { acceptStay, rejectStay } from '../../domain/stay.ts';
 import type { BookingContext } from '../ports.ts';
 
-/** The owner or their agent answers a booking request. */
+/**
+ * The owner or their agent answers a booking request. An accepted stay waits for its payment:
+ * `booking.payment_due` asks for the money after the commit.
+ */
 export const decideBooking =
     (ctx: BookingContext) =>
     (actor: Actor, id: BookingId, decision: 'confirm' | 'reject'): Promise<BookingSnapshot> =>
@@ -19,7 +22,7 @@ export const decideBooking =
 
             const calendar = await ctx.calendars.get(booking.listingId);
             if (decision === 'confirm') {
-                confirmStay(booking, calendar, ctx.clock.now());
+                acceptStay(booking, calendar, ctx.clock.now());
             } else {
                 rejectStay(booking, calendar);
             }
@@ -29,13 +32,5 @@ export const decideBooking =
             await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);
             await ctx.events.publish(booking.pullEvents());
-            // Last, so that nothing of ours can still fail once the money is taken.
-            if (decision === 'confirm') {
-                await ctx.payments.charge({
-                    payerId: booking.guestId,
-                    amount: booking.total,
-                    reference: booking.id,
-                });
-            }
             return booking.toSnapshot();
         });

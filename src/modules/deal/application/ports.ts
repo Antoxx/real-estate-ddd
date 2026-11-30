@@ -19,7 +19,11 @@ export type ListingCatalog = ListingManagement & {
 };
 
 export type PaymentGateway = {
-    charge(charge: { payerId: AccountId; amount: Money; reference: string }): Promise<void>;
+    /**
+     * Takes the money once per `reference`. A `conflict` error when the payer cannot be charged;
+     * any other error means that nobody knows, and the same call may be made again.
+     */
+    charge(charge: { payerId: AccountId; amount: Money; reference: string; idempotencyKey: string }): Promise<void>;
 };
 
 export type DealContext = {

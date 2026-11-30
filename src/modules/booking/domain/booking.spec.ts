@@ -20,6 +20,14 @@ function place(mode: 'instant' | 'request'): Booking {
     });
 }
 
+/** An instant booking whose payment went through. */
+function paid(): Booking {
+    const booking = place('instant');
+    booking.settlePayment();
+    booking.pullEvents();
+    return booking;
+}
+
 function requested(): Booking {
     const booking = place('request');
     booking.pullEvents();
@@ -37,19 +45,25 @@ describe('Booking events', () => {
         ]);
     });
 
-    it('records an instant booking as confirmed at once', () => {
+    it('asks for the money of an instant booking at once, and does not call it confirmed', () => {
         const booking = place('instant');
 
-        expect(booking.pullEvents()).toEqual([{ type: 'booking.confirmed', ...facts(booking) }]);
+        expect(booking.status).toBe('awaiting_payment');
+        expect(booking.pullEvents()).toEqual([
+            { type: 'booking.payment_due', ...facts(booking), amount: { amount: 500, currency: 'RUB' } },
+        ]);
     });
 
     it('records what the host decides', () => {
         const [accepted, declined] = [requested(), requested()];
 
-        accepted.confirm(now);
+        accepted.accept(now);
         declined.reject();
 
-        expect(accepted.pullEvents()).toEqual([{ type: 'booking.confirmed', ...facts(accepted) }]);
+        expect(accepted.status).toBe('awaiting_payment');
+        expect(accepted.pullEvents()).toEqual([
+            { type: 'booking.payment_due', ...facts(accepted), amount: { amount: 500, currency: 'RUB' } },
+        ]);
         expect(declined.pullEvents()).toEqual([{ type: 'booking.rejected', ...facts(declined) }]);
     });
 
@@ -78,7 +92,7 @@ describe('Booking events', () => {
 
     it('decides the refund of a paid stay by who cancels and how long before the arrival', () => {
         const refundOf = (by: 'guest' | 'host' | 'property_sold', today: string) => {
-            const booking = place('instant');
+            const booking = paid();
             booking.cancel(by, today);
             return booking.toSnapshot().refund?.amount;
         };
@@ -94,8 +108,7 @@ describe('Booking events', () => {
     });
 
     it('has no refund until it is cancelled, and carries it in the event when it is', () => {
-        const booking = place('instant');
-        booking.pullEvents();
+        const booking = paid();
         expect(booking.toSnapshot().refund).toBeNull();
 
         booking.cancel('host', '2030-01-01');
@@ -116,14 +129,63 @@ describe('Booking events', () => {
         expect(booking.pullEvents()).toEqual([{ type: 'booking.expired', ...facts(booking) }]);
     });
 
+    it('is confirmed by its payment, once', () => {
+        const booking = place('instant');
+        booking.pullEvents();
+
+        expect(booking.settlePayment()).toBe(true);
+        expect(booking.settlePayment()).toBe(false);
+
+        expect(booking.status).toBe('confirmed');
+        expect(booking.pullEvents()).toEqual([{ type: 'booking.confirmed', ...facts(booking) }]);
+    });
+
+    it('ends when the guest cannot be charged, and remembers why', () => {
+        const booking = place('instant');
+        booking.pullEvents();
+
+        expect(booking.failPayment('payment_declined')).toBe(true);
+        expect(booking.failPayment('again')).toBe(false);
+
+        expect(booking.toSnapshot()).toMatchObject({ status: 'payment_failed', paymentFailure: 'payment_declined' });
+        expect(booking.isActive).toBe(false);
+        expect(booking.pullEvents()).toEqual([
+            { type: 'booking.payment_failed', ...facts(booking), reason: 'payment_declined' },
+        ]);
+    });
+
+    it('cannot be called off or answered while it is being paid for', () => {
+        const booking = place('instant');
+        booking.pullEvents();
+
+        expect(() => booking.cancel('guest', '2030-01-01')).toThrow(
+            expect.objectContaining({ code: 'payment_in_progress' }),
+        );
+        expect(() => booking.reject()).toThrow();
+        expect(booking.expire(afterHold)).toBe(false);
+        expect(booking.pullEvents()).toEqual([]);
+    });
+
+    it('takes the outcome of a payment only while it waits for one', () => {
+        const [asked, settled] = [requested(), paid()];
+
+        expect([asked.settlePayment(), asked.failPayment('late'), settled.failPayment('late')]).toEqual([
+            false,
+            false,
+            false,
+        ]);
+        expect([asked.status, settled.status]).toEqual(['requested', 'confirmed']);
+        expect(settled.pullEvents()).toEqual([]);
+    });
+
     it('records nothing when the change is refused', () => {
         const booking = requested();
         booking.reject();
         booking.pullEvents();
 
-        expect(() => booking.confirm(now)).toThrow();
+        expect(() => booking.accept(now)).toThrow();
         expect(() => booking.cancel('guest', '2030-01-01')).toThrow();
-        expect(() => requested().confirm(afterHold)).toThrow(/expired/);
+        expect(() => requested().accept(afterHold)).toThrow(/expired/);
         expect(booking.pullEvents()).toEqual([]);
     });
 

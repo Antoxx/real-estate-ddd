@@ -4,6 +4,8 @@
  */
 export type {
     DealClosed,
+    DealClosingFailed,
+    DealPaymentDue,
     DealSigned,
     LeaseDatesNotNeeded,
     LeaseSigningFailed,

@@ -36,11 +36,11 @@ await step('the same account is the same customer', async () => {
     }
 });
 const card = await step('put a card on file', () => provider.saveCard({ customerRef, cardToken: 'pm_card_visa' }));
-const payment = { customerRef, cardRef: card.ref, payerId: accountId, amount, reference };
+const payment = { customerRef, cardRef: card.ref, payerId: accountId, amount, reference, idempotencyKey: reference };
 const chargeRef = await step('charge the card', () => provider.charge(payment));
 await step('the same charge again takes nothing new', async () => {
     if ((await provider.charge(payment)) !== chargeRef) {
-        throw new Error('The card was charged twice for one reference');
+        throw new Error('The card was charged twice for one key');
     }
 });
 const refund = {
@@ -64,7 +64,12 @@ await step('a refund beyond the charge fails', async () => {
 await step('a card that is declined when charged', async () => {
     const declining = await provider.saveCard({ customerRef, cardToken: 'pm_card_chargeCustomerFail' });
     const answer = await codeOf(
-        provider.charge({ ...payment, cardRef: declining.ref, reference: `${reference}-declined` }),
+        provider.charge({
+            ...payment,
+            cardRef: declining.ref,
+            reference: `${reference}-declined`,
+            idempotencyKey: `${reference}-declined`,
+        }),
     );
     if (answer !== 'payment_declined') {
         throw new Error(`Expected payment_declined, got ${answer}`);

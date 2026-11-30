@@ -34,10 +34,11 @@ const dealSchema = z
                 months: z.number().int(),
             }),
         ]),
-        status: z.enum(['applied', 'terms_agreed', 'signing', 'signed', 'closed', 'rejected', 'cancelled']),
+        status: z.enum(['applied', 'terms_agreed', 'signing', 'signed', 'closing', 'closed', 'rejected', 'cancelled']),
         signingStartedAt: z.string().nullable(),
         signingFailure: z.string().nullable(),
         signingAttempt: z.number().int(),
+        closingFailure: z.string().nullable(),
     })
     .meta({ id: 'Deal' }) satisfies z.ZodType<DealSnapshot>;
 
@@ -70,7 +71,8 @@ export function dealRouter(useCases: DealUseCases): Router {
         },
         close: {
             useCase: useCases.closeDeal,
-            summary: "The owner's side confirms the handover; the applicant is charged",
+            summary:
+                "The owner's side confirms the handover. Answers `closing`; the deal is closed once the applicant is charged",
         },
         withdraw: { useCase: useCases.withdrawFromDeal, summary: 'Either side walks away before signing' },
     };

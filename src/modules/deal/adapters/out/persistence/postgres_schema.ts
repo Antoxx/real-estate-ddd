@@ -51,5 +51,16 @@ export const dealSchema: ModuleSchema = {
             // the deal as its reference, which reads as attempt 0.
             up: statements(`update deal_deals set data = data || '{"signingAttempt": 0}'::jsonb`),
         },
+        {
+            name: '005_closing',
+            up: statements(
+                // The new field of the deal snapshot, for the deals that exist by now.
+                `update deal_deals set data = data || '{"closingFailure": null}'::jsonb`,
+                // A deal that is being closed still takes the listing.
+                'drop index deal_one_binding_per_listing',
+                `create unique index deal_one_binding_per_listing
+           on deal_deals (listing_id) where status in ('signing', 'signed', 'closing', 'closed')`,
+            ),
+        },
     ],
 };

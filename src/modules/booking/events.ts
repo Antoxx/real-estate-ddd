@@ -6,6 +6,8 @@ export type {
     BookingCancelled,
     BookingConfirmed,
     BookingExpired,
+    BookingPaymentDue,
+    BookingPaymentFailed,
     BookingRejected,
     BookingRequested,
     CancelledBy,

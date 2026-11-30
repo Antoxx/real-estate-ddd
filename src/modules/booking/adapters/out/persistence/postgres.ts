@@ -41,7 +41,7 @@ export function postgresBookingPersistence(pg: PostgresContext): {
                     .selectFrom('booking_bookings')
                     .select('data')
                     .where('listing_id', '=', listingId)
-                    .where('status', 'in', ['requested', 'confirmed'])
+                    .where('status', 'in', ['requested', 'awaiting_payment', 'confirmed'])
                     .execute();
                 return rows.map(restore);
             },

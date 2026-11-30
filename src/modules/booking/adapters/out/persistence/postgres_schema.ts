@@ -32,5 +32,10 @@ export const bookingSchema: ModuleSchema = {
             // null: nothing was decided for them, and nothing is paid back by this migration.
             up: statements(`update booking_bookings set data = data || '{"refund": null}'::jsonb`),
         },
+        {
+            name: '003_payment_failure',
+            // The new field of the booking snapshot. No stay that exists by now failed to be paid.
+            up: statements(`update booking_bookings set data = data || '{"paymentFailure": null}'::jsonb`),
+        },
     ],
 };
