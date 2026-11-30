@@ -12,6 +12,7 @@
     "dev": "tsx watch src/main/server.ts",
     "start": "tsx src/main/server.ts",
     "migrate": "tsx src/main/migrate.ts",
+    "search:rebuild": "tsx src/main/rebuild_search.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && depcruise src && npm run --silent openapi:check",

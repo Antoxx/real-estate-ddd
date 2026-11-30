@@ -1,5 +1,11 @@
 import type { ListingContext } from './ports.ts';
-import { hideFromSearch, markDatesBusy, markDatesFree, showInSearch } from './use_cases/search_index.ts';
+import {
+    hideFromSearch,
+    markDatesBusy,
+    markDatesFree,
+    rebuildSearchCards,
+    showInSearch,
+} from './use_cases/search_index.ts';
 import { changeListingStatus } from './use_cases/change_listing_status.ts';
 import { createListing } from './use_cases/create_listing.ts';
 import { closeListingsOfSoldProperty, withdrawLeasedProperty } from './use_cases/react_to_deal.ts';
@@ -19,5 +25,6 @@ export const listingUseCases = (ctx: ListingContext) => ({
     hideFromSearch: hideFromSearch(ctx),
     markDatesBusy: markDatesBusy(ctx),
     markDatesFree: markDatesFree(ctx),
+    rebuildSearchCards: rebuildSearchCards(ctx),
 });
 export type ListingUseCases = ReturnType<typeof listingUseCases>;

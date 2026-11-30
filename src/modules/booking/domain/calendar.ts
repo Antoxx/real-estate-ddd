@@ -76,6 +76,22 @@ export class Calendar extends AggregateRoot<ListingId> {
         this.record(taken);
     }
 
+    /**
+     * Records every entry as taken once more, without changing anything. For a listener that
+     * lost track of the calendar and has to hear all of it again.
+     */
+    restate(): void {
+        for (const entry of this.#entries) {
+            const taken: DatesTaken = {
+                type: 'booking.dates_taken',
+                listingId: this.id,
+                ref: entry.ref,
+                range: entry.range,
+            };
+            this.record(taken);
+        }
+    }
+
     /** Turns the hold of a confirmed booking into a permanent entry. */
     confirm(ref: string): void {
         const entry = this.#entries.find((candidate) => candidate.ref === ref);

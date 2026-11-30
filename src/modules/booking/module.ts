@@ -28,6 +28,7 @@ export function createBookingModule({ logger, events, listing, ...deps }: Bookin
     return {
         router: bookingRouter(useCases),
         expireStaleHolds: useCases.expireStaleHolds,
+        republishTakenDates: useCases.republishTakenDates,
         startHoldExpiry: (intervalSec: number) => startHoldExpiry(useCases, intervalSec, logger),
     };
 }

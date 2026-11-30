@@ -102,8 +102,19 @@ export function buildApp(options: AppOptions) {
     const app: Express = express();
     app.use(requestLogMiddleware(logger, clock));
     app.use(express.json());
+    /**
+     * Builds the search read model anew, in one unit of work so that nobody searches a half-built
+     * one. The two halves belong to two contexts: listing rebuilds its cards and forgets the busy
+     * dates, then booking announces every taken date again and listing hears them as it always does.
+     */
+    const rebuildSearch = () =>
+        uow.run(async () => ({
+            listings: await listing.rebuildSearchCards(),
+            busyDates: await booking.republishTakenDates(),
+        }));
+
     const routers = [identity, property, agency, listing, booking, deal].map((module) => module.router);
-    const operations = options.opsToken ? [opsRouter(outbox, options.opsToken)] : [];
+    const operations = options.opsToken ? [opsRouter({ outbox, rebuildSearch }, options.opsToken)] : [];
     // Every route is declared with its description, so the document cannot name a route that
     // does not exist or miss one that does.
     const apiDocs = [...routers, ...operations].flatMap(apiDocsOf);
@@ -121,5 +132,5 @@ export function buildApp(options: AppOptions) {
     }
     app.use(errorHandler(logger));
 
-    return { app, payments, notifier, booking, deal, outbox, apiDocs, openApi };
+    return { app, payments, notifier, booking, deal, outbox, rebuildSearch, apiDocs, openApi };
 }

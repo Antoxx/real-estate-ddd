@@ -54,6 +54,10 @@ export function postgresBookingPersistence(pg: PostgresContext): {
                 return row ? Calendar.restore(row.data as CalendarSnapshot) : Calendar.empty(listingId);
             },
             save: (calendar) => pg.save('booking_calendars', calendar, calendar.toSnapshot()),
+            findAll: async () => {
+                const rows = await pg.db.selectFrom('booking_calendars').select('data').execute();
+                return rows.map((row) => Calendar.restore(row.data as CalendarSnapshot));
+            },
         },
     };
 }

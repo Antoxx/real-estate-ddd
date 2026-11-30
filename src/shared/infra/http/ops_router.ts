@@ -28,6 +28,9 @@ const deadMessageSchema = z
     })
     .meta({ id: 'GivenUpEvent' });
 const requeuedSchema = z.strictObject({ id: z.string(), status: z.literal('pending') });
+const rebuiltSchema = z
+    .strictObject({ listings: z.number().int(), busyDates: z.number().int() })
+    .meta({ id: 'SearchRebuilt' });
 const deadQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(MAX_DEAD_PAGE).default(20) });
 
 /** Lets a request through only with the operator's token; the comparison does not leak its length or content by timing. */
@@ -42,12 +45,18 @@ const requireToken =
         next();
     };
 
+export type Operations = {
+    outbox: OutboxRelay;
+    /** Builds the search read model anew; tells how many listings and busy dates it has now. */
+    rebuildSearch(): Promise<{ listings: number; busyDates: number }>;
+};
+
 /**
  * Routes for whoever runs the service, not for its users: what the outbox holds, what it gave up
- * on, and a way to put a given-up event back. They expose the content of events, so they exist
+ * on, a way to put a given-up event back, and a rebuild of the search read model. They expose the content of events, so they exist
  * only when a token is configured and answer only to it.
  */
-export function opsRouter(outbox: OutboxRelay, token: string): Router {
+export function opsRouter({ outbox, rebuildSearch }: Operations, token: string): Router {
     const api = documentedRouter('Operations');
     api.router.use('/ops', requireToken(token));
     api.get(
@@ -79,6 +88,17 @@ export function opsRouter(outbox: OutboxRelay, token: string): Router {
                 throw notFound('Given-up event', id);
             }
             res.json({ id, status: 'pending' });
+        },
+    );
+    api.post(
+        '/ops/search/rebuild',
+        {
+            summary: 'Build the search read model anew from the listings and the calendars',
+            auth: 'ops',
+            response: rebuiltSchema,
+        },
+        async (_req, res) => {
+            res.json(await rebuildSearch());
         },
     );
     return api.router;

@@ -21,10 +21,15 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): {
             },
             findByProperty: async (propertyId) =>
                 store.find((row) => row.propertyId === propertyId).map(Listing.restore),
+            findPublished: async () => store.find((row) => row.status === 'published').map(Listing.restore),
         },
         listingSearch: {
             put: async (card) => cards.put(card),
             remove: async (id) => cards.remove(id),
+            clear: async () => {
+                cards.find(() => true).forEach((card) => cards.remove(card.id));
+                busy.find(() => true).forEach((row) => busy.remove(row.id));
+            },
             markBusy: async (dates) => busy.put({ ...dates, id: busyId(dates.listingId, dates.ref) }),
             markFree: async (listingId, ref) => busy.remove(busyId(listingId, ref)),
             search: async (criteria) => {

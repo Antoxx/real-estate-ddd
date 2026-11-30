@@ -64,12 +64,16 @@ export type ListingSearchIndex = {
     /** Dates that were not marked busy are not an error. */
     markFree(listingId: ListingId, ref: string): Promise<void>;
     search(criteria: ListingSearchCriteria): Promise<ListingSearchResult>;
+    /** Empties the read model, the cards and the busy dates alike, to build it anew. */
+    clear(): Promise<void>;
 };
 
 export type ListingRepository = {
     save(listing: Listing): Promise<void>;
     findById(id: ListingId): Promise<Listing | null>;
     findByProperty(propertyId: PropertyId): Promise<Listing[]>;
+    /** Every published listing: what the search read model is built from. */
+    findPublished(): Promise<Listing[]>;
 };
 
 export type ListedProperty = {

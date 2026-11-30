@@ -66,6 +66,32 @@ describe('Calendar', () => {
         ]);
     });
 
+    it('restates every entry as taken without changing anything', () => {
+        const calendar = Calendar.empty(asId('listing'));
+        calendar.reserve(hold('a', '2030-01-10', '2030-01-15'), now);
+        calendar.reserve(hold('b', '2030-02-10', '2030-02-15'), now);
+        calendar.pullEvents();
+        const before = calendar.toSnapshot();
+
+        calendar.restate();
+
+        expect(calendar.pullEvents()).toEqual([
+            {
+                type: 'booking.dates_taken',
+                listingId: 'listing',
+                ref: 'a',
+                range: dateRange('2030-01-10', '2030-01-15'),
+            },
+            {
+                type: 'booking.dates_taken',
+                listingId: 'listing',
+                ref: 'b',
+                range: dateRange('2030-02-10', '2030-02-15'),
+            },
+        ]);
+        expect(calendar.toSnapshot()).toEqual(before);
+    });
+
     it('records nothing when the dates are refused', () => {
         const calendar = Calendar.empty(asId('listing'));
         calendar.reserve(hold('a', '2030-01-10', '2030-01-15'), now);

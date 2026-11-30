@@ -43,3 +43,18 @@ export const markDatesFree =
     (ctx: ListingContext) =>
     (listingId: ListingId, ref: string): Promise<void> =>
         ctx.search.markFree(listingId, ref);
+
+/**
+ * Builds the cards of the read model anew from the listings and their properties, and empties
+ * the busy dates: those belong to the booking context, which has to announce them again.
+ * For when the read model can no longer be trusted. Returns how many listings are in search.
+ */
+export const rebuildSearchCards = (ctx: ListingContext) => (): Promise<number> =>
+    ctx.uow.run(async () => {
+        await ctx.search.clear();
+        const published = await ctx.listings.findPublished();
+        for (const listing of published) {
+            await showInSearch(ctx)(listing.id);
+        }
+        return published.length;
+    });

@@ -40,6 +40,7 @@ export function inMemoryBookingPersistence(db: InMemoryDatabase): {
                 return row ? Calendar.restore(row) : Calendar.empty(listingId);
             },
             save: async (calendar) => calendars.save(calendar, calendar.toSnapshot()),
+            findAll: async () => calendars.find(() => true).map(Calendar.restore),
         },
     };
 }

@@ -39,5 +39,5 @@ export function createListingModule(deps: ListingModuleDeps) {
         listByProperty: useCases.listByProperty,
         canManage: useCases.canManageListing,
     };
-    return { router: listingRouter(useCases), facade };
+    return { router: listingRouter(useCases), facade, rebuildSearchCards: useCases.rebuildSearchCards };
 }

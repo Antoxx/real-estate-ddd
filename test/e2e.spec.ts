@@ -4,6 +4,7 @@ import { buildApp } from '../src/main/composition_root.ts';
 import { errorSchema } from '../src/shared/infra/http/http.ts';
 import { findRouteDoc } from '../src/shared/infra/http/openapi.ts';
 import { silentLogger } from '../src/shared/infra/logging/logger.ts';
+import { asId } from '../src/shared/kernel/ids.ts';
 import { inMemoryPersistence, postgresPersistence, type Persistence } from '../src/main/persistence.ts';
 import { connectTestDatabase, TEST_DATABASE_URL } from '../src/shared/infra/persistence/postgres/testing.ts';
 
@@ -221,6 +222,67 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
 
             await call('post', `/listings/${cheap}/publish`, owner);
             expect((await search('')).total).toBe(2);
+        });
+
+        it('rebuilds the search read model from the listings and the calendars', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const city = `Rebuild-${name}`;
+            const inCity = async (offer: object) => {
+                const { id: propertyId } = await call('post', '/properties', owner, {
+                    address: { ...ADDRESS, city },
+                    details: APARTMENT,
+                });
+                return listing(owner, propertyId, offer);
+            };
+            const [booked, free, suspended] = [
+                await inCity(shortTerm('instant')),
+                await inCity(shortTerm('instant')),
+                await inCity(shortTerm('instant')),
+            ];
+            const stay = await book(guest, booked, '2031-09-10', '2031-09-15');
+            await call('post', `/listings/${suspended}/suspend`, owner);
+            const ids = async (query = '') =>
+                (await call('get', `/listings?city=${city}${query}`)).items
+                    .map((item: { id: string }) => item.id)
+                    .sort();
+            const onDates = '&available_from=2031-09-12&available_to=2031-09-14';
+            expect(await ids()).toEqual([booked, free].sort());
+            expect(await ids(onDates)).toEqual([free]);
+
+            // The read model goes wrong in every way it can: a card is lost, a card that should
+            // not be there appears, a busy range is lost, a busy range that never was appears.
+            const index = persistence.listingSearch;
+            await index.remove(asId(free));
+            await index.put({
+                id: asId(suspended),
+                propertyId: asId('gone'),
+                propertyKind: 'apartment',
+                offerType: 'short_term_rent',
+                price: RUB(1),
+                address: { ...ADDRESS, city },
+            });
+            await index.markFree(asId(booked), stay.id);
+            await index.markBusy({
+                listingId: asId(suspended),
+                ref: 'never-was',
+                range: { from: '2031-01-01', to: '2032-01-01' },
+            });
+            expect(await ids()).toEqual([booked, suspended].sort());
+            expect(await ids(onDates)).toEqual([booked]);
+
+            const rebuilt = await system.rebuildSearch();
+
+            expect(rebuilt.listings).toBeGreaterThanOrEqual(2);
+            expect(rebuilt.busyDates).toBeGreaterThanOrEqual(1);
+            expect(await ids()).toEqual([booked, free].sort());
+            expect(await ids(onDates)).toEqual([free]);
+            // The invented busy range is gone too: the suspended listing is free once it is back.
+            await call('post', `/listings/${suspended}/publish`, owner);
+            expect(await ids(onDates)).toEqual([free, suspended].sort());
+
+            // A rebuild of a read model that is right changes nothing.
+            await system.rebuildSearch();
+            expect(await ids(onDates)).toEqual([free, suspended].sort());
         });
 
         it('searches short-term listings by free dates', async () => {

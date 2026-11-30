@@ -46,8 +46,16 @@ export function postgresListingPersistence(pg: PostgresContext): {
                     .execute();
                 return rows.map(restore);
             },
+            findPublished: async () => {
+                const rows = await pg.db.selectFrom(TABLE).select('data').where('status', '=', 'published').execute();
+                return rows.map(restore);
+            },
         },
         listingSearch: {
+            clear: async () => {
+                await pg.db.deleteFrom(BUSY).execute();
+                await pg.db.deleteFrom(SEARCH).execute();
+            },
             put: async (card) => {
                 const columns = {
                     property_id: card.propertyId,

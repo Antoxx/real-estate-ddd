@@ -1581,6 +1581,35 @@
           }
         }
       }
+    },
+    "/ops/search/rebuild": {
+      "post": {
+        "summary": "Build the search read model anew from the listings and the calendars",
+        "tags": [
+          "Operations"
+        ],
+        "security": [
+          {
+            "opsToken": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchRebuilt"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2431,6 +2460,26 @@
           "ownerId",
           "details",
           "address"
+        ],
+        "additionalProperties": false
+      },
+      "SearchRebuilt": {
+        "type": "object",
+        "properties": {
+          "listings": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "busyDates": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "listings",
+          "busyDates"
         ],
         "additionalProperties": false
       }

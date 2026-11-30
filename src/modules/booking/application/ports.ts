@@ -18,6 +18,8 @@ export type CalendarRepository = {
     /** Never null: a listing nobody booked yet has an empty calendar. */
     get(listingId: ListingId): Promise<Calendar>;
     save(calendar: Calendar): Promise<void>;
+    /** Every calendar that was ever saved. */
+    findAll(): Promise<Calendar[]>;
 };
 
 /** A listing as the booking context sees it: only what a stay needs. */

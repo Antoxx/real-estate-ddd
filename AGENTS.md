@@ -11,6 +11,7 @@ npm run dev          # сервер с хранилищем в памяти, п�
 npm run typecheck    # tsc --noEmit
 npm run lint         # ESLint + правила архитектуры (dependency-cruiser) + актуальность openapi.json
 npm run openapi      # перезаписать openapi.json после изменения маршрутов или схем
+npm run search:rebuild   # собрать read-модель поиска заново (нужен PostgreSQL)
 npm run format       # prettier + автоисправления ESLint
 npm test             # vitest на хранилище в памяти
 ```

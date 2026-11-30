@@ -101,6 +101,19 @@ describe('operator routes', () => {
         expect((await ops('get', '/ops/outbox')).body).toMatchObject({ dead: 0, pending: 0 });
     });
 
+    it('rebuild the search read model and tell what it holds now', async () => {
+        const context = setup(TOKEN);
+        const { ops } = context;
+        await closeDealWithBrokenProvider(context);
+
+        expect((await ops('post', '/ops/search/rebuild', null)).status).toBe(401);
+        const rebuilt = await ops('post', '/ops/search/rebuild');
+
+        // The deal is signed, not closed: its listing is still published, and nobody booked anything.
+        expect(rebuilt.status).toBe(200);
+        expect(rebuilt.body).toEqual({ listings: 1, busyDates: 0 });
+    });
+
     it('refuse a page of given-up events that is too large', async () => {
         const { ops } = setup(TOKEN);
 
