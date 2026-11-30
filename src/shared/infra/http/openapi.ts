@@ -5,7 +5,7 @@ import { errorSchema } from './http.ts';
 type Json = Record<string, unknown>;
 
 const SECURITY: Record<Auth, Json[]> = {
-    account: [{ accountId: [] }],
+    account: [{ session: [] }],
     ops: [{ opsToken: [] }],
     none: [],
 };
@@ -101,11 +101,10 @@ export function buildOpenApi(docs: readonly RouteDoc[], info: { title: string; v
                 Refused: { description: 'The request was refused; `code` tells why', content: content(refused) },
             },
             securitySchemes: {
-                accountId: {
-                    type: 'apiKey',
-                    in: 'header',
-                    name: 'X-Account-Id',
-                    description: 'Authentication stub: the id of the account that makes the request.',
+                session: {
+                    type: 'http',
+                    scheme: 'bearer',
+                    description: 'The token that POST /sessions gives for an email and a password.',
                 },
                 opsToken: {
                     type: 'apiKey',

@@ -37,11 +37,14 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 отдаёт его по `GET /openapi.json`. Он получается из кода: `npm run openapi` перезаписывает файл, а
 `npm run lint` падает, если файл устарел. Таблица ниже — краткий обзор.
 
-Аутентификация — заглушка: id аккаунта в заголовке `X-Account-Id`. Суммы — в минорных единицах.
+Аутентификация: `POST /sessions` обменивает почту и пароль на токен, токен присылается в заголовке
+`Authorization: Bearer <токен>`. Подробно — в [docs/authentication.md](./docs/authentication.md).
+Суммы — в минорных единицах.
 
 | Метод и путь | Действие |
 |---|---|
-| `POST /accounts`, `GET /accounts/:id` | Аккаунт |
+| `POST /accounts`, `GET /accounts/:id` | Аккаунт; при регистрации задаётся пароль |
+| `POST /sessions`, `POST /sessions/current/revoke` | Вход и выход |
 | `POST /properties`, `GET /properties/:id` | Объект недвижимости |
 | `POST /agencies`, `POST /agencies/:id/agents` | Агентство и риелторы |
 | `POST /mandates`, `POST /mandates/:id/revoke` | Поручение владельца агентству |

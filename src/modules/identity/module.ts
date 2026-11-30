@@ -5,8 +5,7 @@ import type { IdentityFacade } from './facade.ts';
 
 /** Wires the context: ports and facades of other modules in, router and facade out. */
 export function createIdentityModule(ctx: IdentityContext) {
-    const facade: IdentityFacade = {
-        accountExists: async (id) => (await ctx.accounts.findById(id)) !== null,
-    };
-    return { router: identityRouter(identityUseCases(ctx)), facade };
+    const useCases = identityUseCases(ctx);
+    const facade: IdentityFacade = { authenticate: useCases.authenticate };
+    return { router: identityRouter(useCases), facade };
 }

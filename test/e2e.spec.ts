@@ -14,6 +14,7 @@ import {
 import { connectTestDatabase, TEST_DATABASE_URL } from '../src/shared/infra/persistence/postgres/testing.ts';
 
 const RUB = (amount: number) => ({ amount, currency: 'RUB' });
+const PASSWORD = 'correct horse battery';
 const APARTMENT = { kind: 'apartment', areaM2: 54, rooms: 2, floor: 3, totalFloors: 9 };
 const ADDRESS = { country: 'RU', city: 'Moscow', street: 'Tverskaya', building: '1' };
 const shortTerm = (bookingMode: 'instant' | 'request') => ({
@@ -39,6 +40,9 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 clock,
                 logger: silentLogger,
                 outboxRetryDelaySec: 30,
+                // Real hashing costs a tenth of a second per password; the tests register hundreds.
+                passwordHashCost: 10,
+                sessionTtlHour: 24 * 365,
                 leaseSigningTimeoutMin: 10,
             });
         });
@@ -53,6 +57,10 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             expect(result.error?.issues, `${method.toUpperCase()} ${path} answered ${status}`).toBeUndefined();
         };
 
+        const tokens = new Map<string, string>();
+        /** The header for a call on behalf of an account; somebody who never logged in has no real token. */
+        const bearer = (accountId: string) => `Bearer ${tokens.get(accountId) ?? accountId}`;
+
         const call = async (
             method: 'get' | 'post',
             path: string,
@@ -62,20 +70,21 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
         ) => {
             const pending = request(system.app)[method](path);
             if (as) {
-                pending.set('X-Account-Id', as);
+                pending.set('Authorization', bearer(as));
             }
             const response = await pending.send(body as object);
             expect(response.status, JSON.stringify(response.body)).toBe(expected);
             assertDescribed(method, path, response.status, response.body);
             return response.body;
         };
-        const account = async (accountName: string): Promise<string> =>
-            (
-                await call('post', '/accounts', undefined, {
-                    name: accountName,
-                    email: `u${emails++}@${name}.test`,
-                })
-            ).id;
+        /** Registers an account and logs in as it; the token is kept for the calls made on its behalf. */
+        const account = async (accountName: string): Promise<string> => {
+            const email = `u${emails++}@${name}.test`;
+            const { id } = await call('post', '/accounts', undefined, { name: accountName, email, password: PASSWORD });
+            const { token } = await call('post', '/sessions', undefined, { email, password: PASSWORD });
+            tokens.set(id, token);
+            return id;
+        };
         const property = async (owner: string, details: object = APARTMENT): Promise<string> =>
             (await call('post', '/properties', owner, { address: ADDRESS, details })).id;
         const listing = async (as: string, propertyId: string, offer: object): Promise<string> => {
@@ -99,6 +108,99 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
         it('requires a known account', async () => {
             await call('post', '/properties', undefined, { address: ADDRESS, details: APARTMENT }, 401);
             await call('post', '/properties', 'nobody', { address: ADDRESS, details: APARTMENT }, 401);
+        });
+
+        describe('authentication', () => {
+            const raw = (method: 'get' | 'post', path: string, authorization?: string) => {
+                const pending = request(system.app)[method](path);
+                return authorization === undefined ? pending : pending.set('Authorization', authorization);
+            };
+            const register = (email: string, password = PASSWORD, expected = 201) =>
+                call('post', '/accounts', undefined, { name: 'Ann', email, password }, expected);
+            const logIn = (email: string, password = PASSWORD, expected = 201) =>
+                call('post', '/sessions', undefined, { email, password }, expected);
+
+            it('gives a token for the right email and password, and the token says who is calling', async () => {
+                const email = `login@${name}.test`;
+                const { id } = await register(email);
+
+                const session = await logIn(email.toUpperCase());
+
+                expect(session).toMatchObject({ accountId: id });
+                expect(session.token).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+                const created = await raw('post', '/properties', `Bearer ${session.token}`).send({
+                    address: ADDRESS,
+                    details: APARTMENT,
+                });
+                expect(created.body.ownerId).toBe(id);
+            });
+
+            it('answers the same to a wrong password and to an email nobody has', async () => {
+                const email = `wrong@${name}.test`;
+                await register(email);
+
+                const wrongPassword = await logIn(email, 'not the password at all', 401);
+                const noAccount = await logIn(`nobody@${name}.test`, PASSWORD, 401);
+
+                expect(wrongPassword.error).toEqual(noAccount.error);
+                expect(wrongPassword.error.message).toBe('Wrong email or password');
+            });
+
+            it('refuses a password that is too short, and never shows a password or its hash', async () => {
+                const refused = await register(`short@${name}.test`, 'too short', 400);
+                expect(refused.error.code).toBe('weak_password');
+
+                const created = await register(`shown@${name}.test`);
+                expect(Object.keys(created).sort()).toEqual(['email', 'id', 'name', 'version']);
+            });
+
+            it('stops accepting a token after a logout, and only that token', async () => {
+                const email = `logout@${name}.test`;
+                await register(email);
+                const [first, second] = [await logIn(email), await logIn(email)];
+                const whoAmI = async (token: string) =>
+                    (await raw('post', '/properties', `Bearer ${token}`).send({ address: ADDRESS, details: APARTMENT }))
+                        .status;
+
+                const loggedOut = await raw('post', '/sessions/current/revoke', `Bearer ${first.token}`).send();
+
+                expect(loggedOut.body).toEqual({ status: 'logged_out' });
+                expect(await whoAmI(first.token)).toBe(401);
+                expect(await whoAmI(second.token)).toBe(201);
+                expect((await raw('post', '/sessions/current/revoke').send()).status).toBe(401);
+            });
+
+            it('stops accepting a token when its session has run out', async () => {
+                const email = `expiry@${name}.test`;
+                await register(email);
+                const session = await logIn(email);
+                const startedAt = clock.time;
+                const status = async () => (await raw('get', '/listings?limit=1', `Bearer ${session.token}`)).status;
+
+                clock.time = new Date(Date.parse(session.expiresAt) - 1);
+                expect(await status()).toBe(200);
+                clock.time = new Date(session.expiresAt);
+                expect(await status()).toBe(401);
+                clock.time = startedAt;
+            });
+
+            it('refuses a header that proves nothing, even where no login is needed', async () => {
+                for (const header of ['Bearer no-such-token', 'Basic dXNlcjpwYXNz', 'Bearer', '']) {
+                    expect((await raw('get', '/listings', header)).status, header).toBe(401);
+                }
+                expect((await raw('get', '/listings')).status).toBe(200);
+            });
+
+            it('no longer takes the word of the caller for who they are', async () => {
+                const id = await account('owner');
+
+                const response = await request(system.app)
+                    .post('/properties')
+                    .set('X-Account-Id', id)
+                    .send({ address: ADDRESS, details: APARTMENT });
+
+                expect(response.status).toBe(401);
+            });
         });
 
         it('holds requested dates until the owner confirms, and charges the guest then', async () => {
@@ -624,7 +726,7 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             // The overlap itself is forced in deal_repository.contract.spec.ts.
             const answers = await Promise.all(
                 deals.map(({ id, applicant }) =>
-                    request(system.app).post(`/deals/${id}/sign`).set('X-Account-Id', applicant).send(),
+                    request(system.app).post(`/deals/${id}/sign`).set('Authorization', bearer(applicant)).send(),
                 ),
             );
 

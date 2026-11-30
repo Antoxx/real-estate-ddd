@@ -14,6 +14,8 @@ const { app, booking, deal, outbox } = buildApp({
     persistence,
     holdTtlHour: config.holdTtlHour,
     leaseSigningTimeoutMin: config.leaseSigningTimeoutMin,
+    sessionTtlHour: config.sessionTtlHour,
+    passwordHashCost: config.passwordHashCost,
     outboxRetentionHour: config.outboxRetentionHour,
     outboxLagAlertSec: config.outboxLagAlertSec,
     opsToken: config.opsToken,

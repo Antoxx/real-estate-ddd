@@ -93,7 +93,7 @@ describe('OpenAPI document', () => {
         const body = at('paths', '/notes', 'post', 'requestBody', 'content', 'application/json', 'schema');
 
         expect(body).toMatchObject({ type: 'object', required: ['text'] });
-        expect(at('paths', '/notes', 'post', 'security')).toEqual([{ accountId: [] }]);
+        expect(at('paths', '/notes', 'post', 'security')).toEqual([{ session: [] }]);
         expect(at('paths', '/notes', 'get', 'security')).toEqual([]);
         expect(at('paths', '/notes/{id}/pin', 'post', 'security')).toEqual([{ opsToken: [] }]);
         expect(at('paths', '/notes', 'post', 'responses', 'default')).toEqual({

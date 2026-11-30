@@ -15,10 +15,15 @@ import { apiDocsOf } from '../shared/infra/http/api.ts';
 import { buildOpenApi } from '../shared/infra/http/openapi.ts';
 import { opsRouter } from '../shared/infra/http/ops_router.ts';
 import { actorMiddleware, errorHandler, requestLogMiddleware } from '../shared/infra/http/http.ts';
+import { randomTokenMint } from '../shared/infra/security/random_token_mint.ts';
+import { scryptPasswordHasher } from '../shared/infra/security/scrypt_password_hasher.ts';
 import { systemClock } from '../shared/infra/system_clock.ts';
 import type { Persistence } from './persistence.ts';
 
 const DEFAULT_LEASE_SIGNING_TIMEOUT_MIN = 10;
+const DEFAULT_SESSION_TTL_HOUR = 7 * 24;
+/** 2^15 iterations: about a tenth of a second per password on ordinary hardware. */
+const DEFAULT_PASSWORD_HASH_COST = 15;
 const API_INFO = { title: 'real-estate-ddd', version: '0.1.0' };
 
 export type AppOptions = {
@@ -29,6 +34,10 @@ export type AppOptions = {
     outboxRetryDelaySec?: number;
     outboxRetentionHour?: number;
     outboxLagAlertSec?: number;
+    /** How long a login lasts. */
+    sessionTtlHour?: number;
+    /** The work factor of password hashing, as a power of two. Tests lower it to stay fast. */
+    passwordHashCost?: number;
     /** The operator's token; without it the /ops routes do not exist. */
     opsToken?: string;
     leaseSigningTimeoutMin?: number;
@@ -58,7 +67,16 @@ export function buildApp(options: AppOptions) {
         lagAlertSec: options.outboxLagAlertSec,
     });
 
-    const identity = createIdentityModule({ accounts: persistence.accounts });
+    const identity = createIdentityModule({
+        accounts: persistence.accounts,
+        credentials: persistence.credentials,
+        sessions: persistence.sessions,
+        hasher: scryptPasswordHasher(options.passwordHashCost ?? DEFAULT_PASSWORD_HASH_COST),
+        tokens: randomTokenMint,
+        clock,
+        uow,
+        sessionTtlHour: options.sessionTtlHour ?? DEFAULT_SESSION_TTL_HOUR,
+    });
     const property = createPropertyModule({ properties: persistence.properties, events });
     const agency = createAgencyModule({
         agencies: persistence.agencies,

@@ -14,6 +14,7 @@ function setup(opsToken?: string) {
         clock,
         logger: silentLogger,
         outboxRetryDelaySec: 30,
+        passwordHashCost: 10,
         opsToken,
     });
     const ops = (method: 'get' | 'post', path: string, token: string | null = TOKEN) => {
@@ -25,13 +26,20 @@ function setup(opsToken?: string) {
 
 /** A purchase closed while the notification provider is down: its notifications end up given up on. */
 async function closeDealWithBrokenProvider({ system, clock }: ReturnType<typeof setup>) {
+    const tokens = new Map<string, string>();
     const call = async (path: string, as: string | undefined, body?: object) => {
         const pending = request(system.app).post(path);
-        const response = await (as ? pending.set('X-Account-Id', as) : pending).send(body);
+        const response = await (as ? pending.set('Authorization', `Bearer ${tokens.get(as)}`) : pending).send(body);
         return response.body;
     };
-    const owner = (await call('/accounts', undefined, { name: 'owner', email: 'owner@ops.test' })).id;
-    const buyer = (await call('/accounts', undefined, { name: 'buyer', email: 'buyer@ops.test' })).id;
+    const account = async (accountName: string): Promise<string> => {
+        const credentials = { email: `${accountName}@ops.test`, password: 'correct horse battery' };
+        const { id } = await call('/accounts', undefined, { name: accountName, ...credentials });
+        tokens.set(id, (await call('/sessions', undefined, credentials)).token);
+        return id;
+    };
+    const owner = await account('owner');
+    const buyer = await account('buyer');
     const property = await call('/properties', owner, {
         address: { country: 'RU', city: 'Moscow', street: 'Tverskaya', building: '1' },
         details: { kind: 'apartment', areaM2: 54, rooms: 2, floor: 3, totalFloors: 9 },

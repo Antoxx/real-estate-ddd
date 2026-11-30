@@ -9,6 +9,7 @@ export const newId = <T extends string>(): Id<T> => globalThis.crypto.randomUUID
 export const asId = <T extends string>(value: string): Id<T> => value as Id<T>;
 
 export type AccountId = Id<'Account'>;
+export type SessionId = Id<'Session'>;
 export type AgencyId = Id<'Agency'>;
 export type MandateId = Id<'Mandate'>;
 export type PropertyId = Id<'Property'>;

@@ -7,7 +7,7 @@
   "paths": {
     "/accounts": {
       "post": {
-        "summary": "Register an account",
+        "summary": "Register an account with a password",
         "tags": [
           "Accounts"
         ],
@@ -25,11 +25,15 @@
                   },
                   "email": {
                     "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "name",
-                  "email"
+                  "email",
+                  "password"
                 ]
               }
             }
@@ -86,6 +90,92 @@
         }
       }
     },
+    "/sessions": {
+      "post": {
+        "summary": "Log in: an email and a password for a token to send as `Authorization: Bearer`",
+        "tags": [
+          "Accounts"
+        ],
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/sessions/current/revoke": {
+      "post": {
+        "summary": "Log out: the token of this request stops working at once",
+        "tags": [
+          "Accounts"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "logged_out"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
     "/properties": {
       "post": {
         "summary": "Register a property",
@@ -94,7 +184,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [],
@@ -349,7 +439,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [],
@@ -396,7 +486,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -452,7 +542,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [],
@@ -520,7 +610,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -558,7 +648,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [],
@@ -894,7 +984,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -932,7 +1022,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -970,7 +1060,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1008,7 +1098,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [],
@@ -1065,7 +1155,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1103,7 +1193,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1141,7 +1231,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1179,7 +1269,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1217,7 +1307,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [],
@@ -1282,7 +1372,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1320,7 +1410,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1358,7 +1448,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1396,7 +1486,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -1434,7 +1524,7 @@
         ],
         "security": [
           {
-            "accountId": []
+            "session": []
           }
         ],
         "parameters": [
@@ -2515,6 +2605,26 @@
           "busyDates"
         ],
         "additionalProperties": false
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "accountId",
+          "expiresAt"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -2530,11 +2640,10 @@
       }
     },
     "securitySchemes": {
-      "accountId": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "X-Account-Id",
-        "description": "Authentication stub: the id of the account that makes the request."
+      "session": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The token that POST /sessions gives for an email and a password."
       },
       "opsToken": {
         "type": "apiKey",

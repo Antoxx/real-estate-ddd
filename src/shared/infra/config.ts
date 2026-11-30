@@ -7,6 +7,8 @@ const schema = z.object({
     DATABASE_URL: z.string().optional(),
     HOLD_TTL_HOUR: z.coerce.number().positive().default(24),
     HOLD_SWEEP_SEC: z.coerce.number().positive().default(60),
+    SESSION_TTL_HOUR: z.coerce.number().positive().default(168),
+    PASSWORD_HASH_COST: z.coerce.number().int().min(10).max(20).default(15),
     LEASE_SIGNING_TIMEOUT_MIN: z.coerce.number().positive().default(10),
     SIGNING_SWEEP_SEC: z.coerce.number().positive().default(60),
     OUTBOX_POLL_SEC: z.coerce.number().positive().default(1),
@@ -24,6 +26,8 @@ export type Config = {
     databaseUrl?: string;
     holdTtlHour: number;
     holdSweepSec: number;
+    sessionTtlHour: number;
+    passwordHashCost: number;
     leaseSigningTimeoutMin: number;
     signingSweepSec: number;
     outboxPollSec: number;
@@ -47,6 +51,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         databaseUrl: parsed.DATABASE_URL,
         holdTtlHour: parsed.HOLD_TTL_HOUR,
         holdSweepSec: parsed.HOLD_SWEEP_SEC,
+        sessionTtlHour: parsed.SESSION_TTL_HOUR,
+        passwordHashCost: parsed.PASSWORD_HASH_COST,
         leaseSigningTimeoutMin: parsed.LEASE_SIGNING_TIMEOUT_MIN,
         signingSweepSec: parsed.SIGNING_SWEEP_SEC,
         outboxPollSec: parsed.OUTBOX_POLL_SEC,

@@ -7,8 +7,9 @@ import { asId, type AccountId, type Id } from '../../kernel/ids.ts';
 import { OFFER_TYPES, PROPERTY_KINDS } from '../../kernel/published_language.ts';
 import { logContext } from '../logging/log_context.ts';
 
-export type AccountVerifier = {
-    accountExists(id: AccountId): Promise<boolean>;
+export type Authenticator = {
+    /** Whose token this is; null when it proves nothing. */
+    authenticate(token: string): Promise<AccountId | null>;
 };
 
 /** Opens the log context of a request and writes one record when the response is sent. */
@@ -30,20 +31,25 @@ export const requestLogMiddleware =
         });
     };
 
+const BEARER = /^Bearer (\S+)$/;
+
 /**
- * Authentication stub: the caller names their account in the X-Account-Id header.
- * Replace this middleware to switch to real authentication; nothing else changes.
+ * Finds out who makes the request from the `Authorization: Bearer <token>` header. A request
+ * without the header goes on anonymously: whether that is allowed is up to the route. A header
+ * that proves nothing is refused at once, whatever the route.
  */
 export const actorMiddleware =
-    (accounts: AccountVerifier): RequestHandler =>
+    (authenticator: Authenticator): RequestHandler =>
     async (req, res, next) => {
-        const header = req.header('x-account-id');
-        if (header) {
-            const accountId = asId<'Account'>(header);
-            if (!(await accounts.accountExists(accountId))) {
-                throw unauthorized('Unknown account');
+        const header = req.header('authorization');
+        if (header !== undefined) {
+            const token = BEARER.exec(header)?.[1];
+            const accountId = token ? await authenticator.authenticate(token) : null;
+            if (!token || !accountId) {
+                throw unauthorized('The token is not valid or has expired');
             }
             res.locals.actor = { accountId } satisfies Actor;
+            res.locals.token = token;
             logContext.add({ accountId });
         }
         next();
@@ -53,9 +59,15 @@ export const actorMiddleware =
 export function actorOf(res: Response): Actor {
     const actor = res.locals.actor as Actor | undefined;
     if (!actor) {
-        throw unauthorized('X-Account-Id header is required');
+        throw unauthorized('Log in and send the token in the Authorization header');
     }
     return actor;
+}
+
+/** The token the request was authenticated with, or `unauthorized`. */
+export function tokenOf(res: Response): string {
+    actorOf(res);
+    return res.locals.token as string;
 }
 
 /** Reads a path parameter as a typed id. */
