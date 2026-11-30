@@ -118,7 +118,7 @@ export type OutboxMessage = {
 
 ### Таблица в PostgreSQL
 
-`outbox_messages`, миграция `004_outbox`:
+`outbox_messages`, миграция `001_messages` схемы `outbox`:
 
 | Колонка | Тип | |
 |---|---|---|
@@ -686,7 +686,7 @@ from outbox_messages where status = 'dead' order by id;
 | Реле и расписание повторов | `src/shared/infra/events/outbox_relay.ts` |
 | Хранилище в памяти | `src/shared/infra/events/in_memory_outbox.ts` |
 | Хранилище PostgreSQL | `src/shared/infra/persistence/postgres/outbox.ts` |
-| Миграция | `src/shared/infra/persistence/postgres/migrations.ts`, `004_outbox` |
+| Таблица и миграция | `src/shared/infra/persistence/postgres/outbox.ts`, `outboxSchema` |
 | Тесты шины и реле | `src/shared/infra/events/outbox.spec.ts` |
 | Сборка шины и реле | `src/main/composition_root.ts` |
 | Запуск таймера | `src/main/server.ts` |

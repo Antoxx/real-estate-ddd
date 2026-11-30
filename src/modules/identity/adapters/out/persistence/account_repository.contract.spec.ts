@@ -6,13 +6,14 @@ import {
 import { newId } from '../../../../../shared/kernel/ids.ts';
 import { Account } from '../../../domain/account.ts';
 import { inMemoryIdentityPersistence } from './in_memory.ts';
+import { identitySchema } from './postgres_schema.ts';
 import { postgresIdentityPersistence } from './postgres.ts';
 
 const account = (email = `${newId()}@contract.test`) => Account.register({ name: 'Ann', email });
 
 persistenceContract(
     'AccountRepository contract',
-    { inMemory: inMemoryIdentityPersistence, postgres: postgresIdentityPersistence },
+    { inMemory: inMemoryIdentityPersistence, postgres: postgresIdentityPersistence, schema: identitySchema },
     (storage) => {
         itBehavesLikeARepository({
             repository: () => storage().accounts,

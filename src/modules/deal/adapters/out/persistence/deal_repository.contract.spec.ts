@@ -7,6 +7,7 @@ import { connectTestDatabase, TEST_DATABASE_URL } from '../../../../../shared/in
 import type { DealRepository } from '../../../application/ports.ts';
 import { Deal } from '../../../domain/deal.ts';
 import { inMemoryDealPersistence } from './in_memory.ts';
+import { dealSchema } from './postgres_schema.ts';
 import { postgresDealPersistence } from './postgres.ts';
 
 type Subject = { deals: DealRepository; uow: UnitOfWork; close(): Promise<void> };
@@ -142,7 +143,7 @@ contract('in-memory', async () => {
 contract(
     'postgres',
     async () => {
-        const pg = await connectTestDatabase();
+        const pg = await connectTestDatabase([dealSchema]);
         return { ...postgresDealPersistence(pg), uow: pg, close: () => pg.close() };
     },
     !!TEST_DATABASE_URL,

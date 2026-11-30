@@ -7,6 +7,7 @@ import { newId } from '../../../../../shared/kernel/ids.ts';
 import { Property } from '../../../domain/property.ts';
 import type { PropertyDetails } from '../../../domain/property_details.ts';
 import { inMemoryPropertyPersistence } from './in_memory.ts';
+import { propertySchema } from './postgres_schema.ts';
 import { postgresPropertyPersistence } from './postgres.ts';
 
 const ADDRESS = { country: 'RU', city: 'Moscow', street: 'Tverskaya', building: '1' };
@@ -15,7 +16,7 @@ const property = (details: PropertyDetails = { kind: 'apartment', areaM2: 54, ro
 
 persistenceContract(
     'PropertyRepository contract',
-    { inMemory: inMemoryPropertyPersistence, postgres: postgresPropertyPersistence },
+    { inMemory: inMemoryPropertyPersistence, postgres: postgresPropertyPersistence, schema: propertySchema },
     (storage) => {
         itBehavesLikeARepository({
             repository: () => storage().properties,

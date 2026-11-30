@@ -3,6 +3,7 @@ import type { UnitOfWork } from '../../application/ports.ts';
 import type { AggregateRoot, Snapshot } from '../../kernel/aggregate_root.ts';
 import { InMemoryDatabase } from './in_memory.ts';
 import type { PostgresContext } from './postgres/database.ts';
+import type { ModuleSchema } from './postgres/schema.ts';
 import { connectTestDatabase, TEST_DATABASE_URL } from './postgres/testing.ts';
 
 export type Storage<P> = P & { uow: UnitOfWork };
@@ -14,7 +15,12 @@ export type Storage<P> = P & { uow: UnitOfWork };
  */
 export function persistenceContract<P>(
     title: string,
-    adapters: { inMemory: (db: InMemoryDatabase) => P; postgres: (pg: PostgresContext) => P },
+    adapters: {
+        inMemory: (db: InMemoryDatabase) => P;
+        postgres: (pg: PostgresContext) => P;
+        /** What the PostgreSQL adapter needs in the database: the schema of its module, and no other. */
+        schema: ModuleSchema;
+    },
     body: (storage: () => Storage<P>) => void,
 ): void {
     const run = (name: string, connect: () => Promise<Storage<P> & { close(): Promise<void> }>, isEnabled = true) =>
@@ -34,7 +40,7 @@ export function persistenceContract<P>(
     run(
         'postgres',
         async () => {
-            const pg = await connectTestDatabase();
+            const pg = await connectTestDatabase([adapters.schema]);
             return { ...adapters.postgres(pg), uow: pg, close: () => pg.close() };
         },
         !!TEST_DATABASE_URL,

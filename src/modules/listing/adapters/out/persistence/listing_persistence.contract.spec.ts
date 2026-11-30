@@ -9,6 +9,7 @@ import type { ListingCard, ListingSearchCriteria } from '../../../application/po
 import { Listing } from '../../../domain/listing.ts';
 import type { Offer } from '../../../domain/offer.ts';
 import { inMemoryListingPersistence } from './in_memory.ts';
+import { listingSchema } from './postgres_schema.ts';
 import { postgresListingPersistence } from './postgres.ts';
 
 const RUB = (amount: number) => ({ amount, currency: 'RUB' });
@@ -19,7 +20,7 @@ const listing = (propertyId: PropertyId = newId(), offer: Offer = SALE) =>
 
 persistenceContract(
     'Listing persistence contract',
-    { inMemory: inMemoryListingPersistence, postgres: postgresListingPersistence },
+    { inMemory: inMemoryListingPersistence, postgres: postgresListingPersistence, schema: listingSchema },
     (storage) => {
         describe('ListingRepository', () => {
             itBehavesLikeARepository({

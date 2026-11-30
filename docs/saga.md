@@ -397,7 +397,7 @@ Use cases саги не сохраняют агрегат, если он нич�
 
 Последнее обеспечено дважды. `Deal.isBinding` возвращает `true` для `signing`, поэтому доменный
 сервис `signExclusively` считает такую сделку соперником. И частичный уникальный индекс в PostgreSQL
-теперь включает статус `signing` (миграция `006_lease_signing`).
+теперь включает статус `signing` (миграция `003_lease_signing` модуля `deal`).
 
 Решение «аренда занимает объявление с первого шага, а не с подтверждения» принято намеренно.
 Иначе два арендатора на непересекающиеся сроки могли бы оба начать подписание, оба получить даты и
@@ -530,4 +530,4 @@ from deal_deals where status = 'signing' order by 2;
 | Резерв и компенсация | `src/modules/booking/application/use_cases/block_dates.ts` |
 | Подписка `booking` на сделку | `src/modules/booking/adapters/in/events/deal_events.ts` |
 | Уведомление о неудаче | `src/modules/notification/adapters/in/events/deal_events.ts` |
-| Миграции | `src/shared/infra/persistence/postgres/migrations.ts`, `006_lease_signing` и `007_lease_signing_attempt` |
+| Миграции | `src/modules/deal/adapters/out/persistence/postgres_schema.ts`, `003_lease_signing` и `004_lease_signing_attempt` |

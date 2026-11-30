@@ -8,6 +8,7 @@ import { newId, type AccountId, type PropertyId } from '../../../../../shared/ke
 import { Agency } from '../../../domain/agency.ts';
 import { Mandate } from '../../../domain/mandate.ts';
 import { inMemoryAgencyPersistence } from './in_memory.ts';
+import { agencySchema } from './postgres_schema.ts';
 import { postgresAgencyPersistence } from './postgres.ts';
 
 const agency = (directorId: AccountId = newId()) => Agency.found({ name: 'Keys', directorId });
@@ -23,7 +24,7 @@ const mandate = (propertyId: PropertyId = newId(), grantedBy: AccountId = newId(
 
 persistenceContract(
     'Agency persistence contract',
-    { inMemory: inMemoryAgencyPersistence, postgres: postgresAgencyPersistence },
+    { inMemory: inMemoryAgencyPersistence, postgres: postgresAgencyPersistence, schema: agencySchema },
     (storage) => {
         describe('AgencyRepository', () => {
             itBehavesLikeARepository({

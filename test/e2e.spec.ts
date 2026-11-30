@@ -5,7 +5,12 @@ import { errorSchema } from '../src/shared/infra/http/http.ts';
 import { findRouteDoc } from '../src/shared/infra/http/openapi.ts';
 import { silentLogger } from '../src/shared/infra/logging/logger.ts';
 import { asId } from '../src/shared/kernel/ids.ts';
-import { inMemoryPersistence, postgresPersistence, type Persistence } from '../src/main/persistence.ts';
+import {
+    inMemoryPersistence,
+    postgresPersistence,
+    postgresSchemas,
+    type Persistence,
+} from '../src/main/persistence.ts';
 import { connectTestDatabase, TEST_DATABASE_URL } from '../src/shared/infra/persistence/postgres/testing.ts';
 
 const RUB = (amount: number) => ({ amount, currency: 'RUB' });
@@ -784,7 +789,7 @@ scenarios('memory', async () => inMemoryPersistence());
 scenarios(
     'postgres',
     async () => {
-        await (await connectTestDatabase()).close();
+        await (await connectTestDatabase(postgresSchemas)).close();
         return postgresPersistence(TEST_DATABASE_URL!);
     },
     !!TEST_DATABASE_URL,

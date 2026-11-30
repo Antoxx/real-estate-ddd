@@ -548,5 +548,5 @@ it('refuses the second signature and leaves the deal as it was', () => {
 | Его тест | `src/modules/agency/domain/representation.spec.ts` |
 | Правило, оставшееся в application | `src/modules/listing/application/access.ts` |
 | Правило зависимостей для `domain` | `.dependency-cruiser.cjs`, `domain-is-pure` |
-| Страховка от гонки при подписании | `src/shared/infra/persistence/postgres/migrations.ts`, `005_deal_one_binding_per_listing` |
+| Страховка от гонки при подписании | `src/modules/deal/adapters/out/persistence/postgres_schema.ts`, `002_one_binding_per_listing` |
 | Её проверка на обоих хранилищах | `src/modules/deal/adapters/out/persistence/deal_repository.contract.spec.ts` |

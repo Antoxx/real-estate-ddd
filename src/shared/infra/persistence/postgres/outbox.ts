@@ -1,15 +1,62 @@
-import { sql } from 'kysely';
+import { sql, type Generated } from 'kysely';
 import type { OutboxStore } from '../../events/outbox.ts';
 import type { DomainEvent } from '../../../kernel/domain_event.ts';
 import type { PostgresContext } from './database.ts';
+import { statements, type ModuleSchema } from './schema.ts';
 
 const TABLE = 'outbox_messages';
 
+type OutboxTables = {
+    /** Events that wait for their asynchronous subscribers, one row per subscriber. */
+    outbox_messages: {
+        id: Generated<string>;
+        subscriber: string;
+        type: string;
+        payload: unknown;
+        request_id: string | null;
+        status: Generated<string>;
+        attempts: Generated<number>;
+        next_attempt_at: Date;
+        created_at: Date;
+        processed_at: Date | null;
+        last_error: string | null;
+    };
+};
+
+/** The outbox is not a business module, but it owns a table like one and migrates it the same way. */
+export const outboxSchema: ModuleSchema = {
+    module: 'outbox',
+    tables: ['outbox_messages'],
+    migrations: [
+        {
+            name: '001_messages',
+            up: statements(
+                `create table outbox_messages (
+           id bigserial primary key,
+           subscriber text not null,
+           type text not null,
+           payload jsonb not null,
+           request_id text,
+           status text not null default 'pending',
+           attempts integer not null default 0,
+           next_attempt_at timestamptz not null,
+           created_at timestamptz not null,
+           processed_at timestamptz,
+           last_error text
+         )`,
+                // The relay only ever looks at what is still pending.
+                `create index outbox_pending on outbox_messages (id) where status = 'pending'`,
+            ),
+        },
+    ],
+};
+
 /** The outbox in PostgreSQL. Every query goes through `pg.db`, so it joins the open transaction. */
 export function postgresOutbox(pg: PostgresContext): OutboxStore {
+    const db = () => pg.tables<OutboxTables>();
     return {
         add: async (messages, now) => {
-            await pg.db
+            await db()
                 .insertInto(TABLE)
                 .values(
                     messages.map((message) => ({
@@ -25,7 +72,7 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
         },
         takeNext: async (now) => {
             // SKIP LOCKED: a second relay takes the next message instead of waiting for this one.
-            const row = await pg.db
+            const row = await db()
                 .selectFrom(TABLE)
                 .select(['id', 'subscriber', 'payload', 'request_id', 'attempts'])
                 .where('status', '=', 'pending')
@@ -47,10 +94,10 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
             );
         },
         markDone: async (id, now) => {
-            await pg.db.updateTable(TABLE).set({ status: 'done', processed_at: now }).where('id', '=', id).execute();
+            await db().updateTable(TABLE).set({ status: 'done', processed_at: now }).where('id', '=', id).execute();
         },
         markFailed: async (id, error, retryAt) => {
-            await pg.db
+            await db()
                 .updateTable(TABLE)
                 .set((eb) => ({
                     attempts: eb('attempts', '+', 1),
@@ -63,18 +110,18 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
         },
         purgeDone: async (before, limit) => {
             // In batches: one huge delete would hold its locks for as long as it runs.
-            const batch = pg.db
+            const batch = db()
                 .selectFrom(TABLE)
                 .select('id')
                 .where('status', '=', 'done')
                 .where('processed_at', '<', before)
                 .orderBy('id')
                 .limit(limit);
-            const result = await pg.db.deleteFrom(TABLE).where('id', 'in', batch).executeTakeFirst();
+            const result = await db().deleteFrom(TABLE).where('id', 'in', batch).executeTakeFirst();
             return Number(result.numDeletedRows);
         },
         stats: async () => {
-            const rows = await pg.db
+            const rows = await db()
                 .selectFrom(TABLE)
                 .select(['status', sql<string>`count(*)`.as('total'), sql<Date | null>`min(created_at)`.as('oldest')])
                 .groupBy('status')
@@ -88,7 +135,7 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
             };
         },
         listDead: async (limit) => {
-            const rows = await pg.db
+            const rows = await db()
                 .selectFrom(TABLE)
                 .select(['id', 'subscriber', 'payload', 'request_id', 'attempts', 'last_error', 'created_at'])
                 .where('status', '=', 'dead')
@@ -110,7 +157,7 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
             if (!/^\d+$/.test(id)) {
                 return false;
             }
-            const result = await pg.db
+            const result = await db()
                 .updateTable(TABLE)
                 .set({ status: 'pending', attempts: 0, next_attempt_at: now })
                 .where('id', '=', id)

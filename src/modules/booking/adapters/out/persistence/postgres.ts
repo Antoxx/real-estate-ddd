@@ -2,12 +2,14 @@ import type { PostgresContext } from '../../../../../shared/infra/persistence/po
 import type { BookingRepository, CalendarRepository } from '../../../application/ports.ts';
 import { Booking, type BookingSnapshot } from '../../../domain/booking.ts';
 import { Calendar, type CalendarSnapshot } from '../../../domain/calendar.ts';
+import type { BookingTables } from './postgres_schema.ts';
 
 /** Repositories of the context that keep snapshots in PostgreSQL. */
 export function postgresBookingPersistence(pg: PostgresContext): {
     bookings: BookingRepository;
     calendars: CalendarRepository;
 } {
+    const db = () => pg.tables<BookingTables>();
     const restore = (row: { data: unknown }) => Booking.restore(row.data as BookingSnapshot);
     return {
         bookings: {
@@ -18,7 +20,7 @@ export function postgresBookingPersistence(pg: PostgresContext): {
                     hold_expires_at: booking.holdExpiresAt,
                 }),
             findById: async (id) => {
-                const row = await pg.db
+                const row = await db()
                     .selectFrom('booking_bookings')
                     .select('data')
                     .where('id', '=', id)
@@ -26,7 +28,7 @@ export function postgresBookingPersistence(pg: PostgresContext): {
                 return row ? restore(row) : null;
             },
             findExpiredHolds: async (now) => {
-                const rows = await pg.db
+                const rows = await db()
                     .selectFrom('booking_bookings')
                     .select('data')
                     .where('status', '=', 'requested')
@@ -35,7 +37,7 @@ export function postgresBookingPersistence(pg: PostgresContext): {
                 return rows.map(restore);
             },
             findActiveByListing: async (listingId) => {
-                const rows = await pg.db
+                const rows = await db()
                     .selectFrom('booking_bookings')
                     .select('data')
                     .where('listing_id', '=', listingId)
@@ -46,7 +48,7 @@ export function postgresBookingPersistence(pg: PostgresContext): {
         },
         calendars: {
             get: async (listingId) => {
-                const row = await pg.db
+                const row = await db()
                     .selectFrom('booking_calendars')
                     .select('data')
                     .where('id', '=', listingId)
@@ -55,7 +57,7 @@ export function postgresBookingPersistence(pg: PostgresContext): {
             },
             save: (calendar) => pg.save('booking_calendars', calendar, calendar.toSnapshot()),
             findAll: async () => {
-                const rows = await pg.db.selectFrom('booking_calendars').select('data').execute();
+                const rows = await db().selectFrom('booking_calendars').select('data').execute();
                 return rows.map((row) => Calendar.restore(row.data as CalendarSnapshot));
             },
         },

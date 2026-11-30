@@ -209,4 +209,4 @@ Outbox доставляет не меньше одного раза. Двойн�
 | Порт провайдера | `src/modules/booking/application/ports.ts`, `PaymentGateway` |
 | Заглушка провайдера | `src/shared/infra/fake_payment_gateway.ts` |
 | Доля суммы с округлением | `src/shared/kernel/money.ts`, `percentOf` |
-| Миграция | `src/shared/infra/persistence/postgres/migrations.ts`, `008_booking_refund` |
+| Миграция | `src/modules/booking/adapters/out/persistence/postgres_schema.ts`, `002_refund` |

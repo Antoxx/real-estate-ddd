@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { LogFields, Logger, UnitOfWork } from '../../application/ports.ts';
 import { silentLogger } from '../logging/logger.ts';
 import { InMemoryDatabase } from '../persistence/in_memory.ts';
-import { postgresOutbox } from '../persistence/postgres/outbox.ts';
+import { outboxSchema, postgresOutbox } from '../persistence/postgres/outbox.ts';
 import { connectTestDatabase, resetTestDatabase, TEST_DATABASE_URL } from '../persistence/postgres/testing.ts';
 import { createEventBus } from './event_bus.ts';
 import { inMemoryOutbox } from './in_memory_outbox.ts';
@@ -349,8 +349,13 @@ suite('memory', async () => {
 suite(
     'postgres',
     async () => {
-        const pg = await connectTestDatabase();
-        return { outbox: postgresOutbox(pg), uow: pg, reset: () => resetTestDatabase(pg), close: () => pg.close() };
+        const pg = await connectTestDatabase([outboxSchema]);
+        return {
+            outbox: postgresOutbox(pg),
+            uow: pg,
+            reset: () => resetTestDatabase(pg, [outboxSchema]),
+            close: () => pg.close(),
+        };
     },
     !!TEST_DATABASE_URL,
 );

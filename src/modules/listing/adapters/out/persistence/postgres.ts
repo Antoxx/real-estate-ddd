@@ -3,6 +3,7 @@ import { conflict } from '../../../../../shared/kernel/errors.ts';
 import { isUniqueViolation, type PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
 import type { ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
+import type { ListingTables } from './postgres_schema.ts';
 
 const TABLE = 'listing_listings';
 const SEARCH = 'listing_search';
@@ -13,6 +14,7 @@ export function postgresListingPersistence(pg: PostgresContext): {
     listings: ListingRepository;
     listingSearch: ListingSearchIndex;
 } {
+    const db = () => pg.tables<ListingTables>();
     const restore = (row: { data: unknown }) => Listing.restore(row.data as ListingSnapshot);
     return {
         listings: {
@@ -35,11 +37,11 @@ export function postgresListingPersistence(pg: PostgresContext): {
                 }
             },
             findById: async (id) => {
-                const row = await pg.db.selectFrom(TABLE).select('data').where('id', '=', id).executeTakeFirst();
+                const row = await db().selectFrom(TABLE).select('data').where('id', '=', id).executeTakeFirst();
                 return row ? restore(row) : null;
             },
             findByProperty: async (propertyId) => {
-                const rows = await pg.db
+                const rows = await db()
                     .selectFrom(TABLE)
                     .select('data')
                     .where('property_id', '=', propertyId)
@@ -47,14 +49,14 @@ export function postgresListingPersistence(pg: PostgresContext): {
                 return rows.map(restore);
             },
             findPublished: async () => {
-                const rows = await pg.db.selectFrom(TABLE).select('data').where('status', '=', 'published').execute();
+                const rows = await db().selectFrom(TABLE).select('data').where('status', '=', 'published').execute();
                 return rows.map(restore);
             },
         },
         listingSearch: {
             clear: async () => {
-                await pg.db.deleteFrom(BUSY).execute();
-                await pg.db.deleteFrom(SEARCH).execute();
+                await db().deleteFrom(BUSY).execute();
+                await db().deleteFrom(SEARCH).execute();
             },
             put: async (card) => {
                 const columns = {
@@ -65,28 +67,28 @@ export function postgresListingPersistence(pg: PostgresContext): {
                     price_currency: card.price.currency,
                     ...card.address,
                 };
-                await pg.db
+                await db()
                     .insertInto(SEARCH)
                     .values({ id: card.id, ...columns })
                     .onConflict((conflict) => conflict.column('id').doUpdateSet(columns))
                     .execute();
             },
             remove: async (id) => {
-                await pg.db.deleteFrom(SEARCH).where('id', '=', id).execute();
+                await db().deleteFrom(SEARCH).where('id', '=', id).execute();
             },
             markBusy: async ({ listingId, ref, range }) => {
                 const dates = { date_from: range.from, date_to: range.to };
-                await pg.db
+                await db()
                     .insertInto(BUSY)
                     .values({ listing_id: listingId, ref, ...dates })
                     .onConflict((conflict) => conflict.columns(['listing_id', 'ref']).doUpdateSet(dates))
                     .execute();
             },
             markFree: async (listingId, ref) => {
-                await pg.db.deleteFrom(BUSY).where('listing_id', '=', listingId).where('ref', '=', ref).execute();
+                await db().deleteFrom(BUSY).where('listing_id', '=', listingId).where('ref', '=', ref).execute();
             },
             search: async (criteria) => {
-                let query = pg.db.selectFrom(SEARCH);
+                let query = db().selectFrom(SEARCH);
                 const { stay } = criteria;
                 if (stay) {
                     // Half-open ranges: a stay may start on the day another one ends.

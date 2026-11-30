@@ -39,7 +39,7 @@ src/modules/<context>/
   application/use_cases/  один сценарий — один файл
   application/index.ts    набор use cases модуля
   adapters/in/            HTTP-роутер, таймеры, подписки на события
-  adapters/out/           хранилища и адаптеры к другим модулям
+  adapters/out/           хранилища, схема PostgreSQL и адаптеры к другим модулям
   facade.ts               что модуль обещает другим модулям
   events.ts               какие события модуль объявляет
   module.ts               фабрика модуля
@@ -132,8 +132,9 @@ test/                     сквозные сценарии по HTTP
 случай в контрактный тест модуля (`adapters/out/persistence/*.contract.spec.ts`): он выполняется
 на обоих адаптерах и ловит расхождение. Каркас — в
 `shared/infra/persistence/contract_testing.ts`.
-Если запросу нужна колонка, добавь её в `Database` и новой миграцией в
-`shared/infra/persistence/postgres/migrations.ts`. Применённую миграцию не редактируй.
+Если запросу нужна колонка, добавь её в тип таблицы и новой миграцией в конец списка в
+`adapters/out/persistence/postgres_schema.ts` своего модуля. Применённую миграцию не редактируй и
+не переименовывай. Миграция работает только с таблицами своего модуля: чужие не меняет и не читает.
 
 **Вызов другого модуля**
 
@@ -176,15 +177,15 @@ test/                     сквозные сценарии по HTTP
 
 1. Поле в `ListingCard`, фильтр в `ListingSearchCriteria` (`listing/application/ports.ts`).
 2. Заполнение в use case `showInSearch`.
-3. Оба адаптера `ListingSearchIndex`: `in_memory.ts` и `postgres.ts`; колонка — в `Database` и новой
+3. Оба адаптера `ListingSearchIndex`: `in_memory.ts` и `postgres.ts`; колонка — в `postgres_schema.ts` и новой
    миграцией, которая заполняет её для уже опубликованных объявлений.
 4. Параметр в zod-схеме роутера, сценарий в `test/e2e.spec.ts`.
 
 **Новый модуль**
 
 Скопируй раскладку существующего, экспортируй фабрику и адаптеры хранения из `index.ts`, добавь
-хранилища в `src/main/persistence.ts`, сборку — в `composition_root.ts`, таблицы — в `Database`,
-миграцию и список `TABLES` в `postgres/testing.ts`.
+хранилища и схему (`postgres_schema.ts`: типы таблиц, их список и миграции) — в
+`src/main/persistence.ts`, сборку — в `composition_root.ts`.
 
 ## Чего не делать
 

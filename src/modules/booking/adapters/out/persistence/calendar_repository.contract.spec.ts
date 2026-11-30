@@ -6,6 +6,7 @@ import { dateRange } from '../../../../../shared/kernel/dates.ts';
 import { newId, type ListingId } from '../../../../../shared/kernel/ids.ts';
 import type { CalendarRepository } from '../../../application/ports.ts';
 import { inMemoryBookingPersistence } from './in_memory.ts';
+import { bookingSchema } from './postgres_schema.ts';
 import { postgresBookingPersistence } from './postgres.ts';
 
 type Subject = {
@@ -88,7 +89,7 @@ contract('in-memory', async () => {
 contract(
     'postgres',
     async () => {
-        const pg = await connectTestDatabase();
+        const pg = await connectTestDatabase([bookingSchema]);
         return { ...postgresBookingPersistence(pg), uow: pg, close: () => pg.close() };
     },
     !!TEST_DATABASE_URL,

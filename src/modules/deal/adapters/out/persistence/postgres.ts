@@ -3,11 +3,13 @@ import { conflict } from '../../../../../shared/kernel/errors.ts';
 import { isUniqueViolation, type PostgresContext } from '../../../../../shared/infra/persistence/postgres/database.ts';
 import type { DealRepository } from '../../../application/ports.ts';
 import { Deal, type DealSnapshot } from '../../../domain/deal.ts';
+import type { DealTables } from './postgres_schema.ts';
 
 const TABLE = 'deal_deals';
 
 /** Repositories of the context that keep snapshots in PostgreSQL. */
 export function postgresDealPersistence(pg: PostgresContext): { deals: DealRepository } {
+    const db = () => pg.tables<DealTables>();
     const restore = (row: { data: unknown }) => Deal.restore(row.data as DealSnapshot);
     return {
         deals: {
@@ -26,16 +28,16 @@ export function postgresDealPersistence(pg: PostgresContext): { deals: DealRepos
                 }
             },
             findById: async (id) => {
-                const row = await pg.db.selectFrom(TABLE).select('data').where('id', '=', id).executeTakeFirst();
+                const row = await db().selectFrom(TABLE).select('data').where('id', '=', id).executeTakeFirst();
                 return row ? restore(row) : null;
             },
             findByListing: async (listingId) => {
-                const rows = await pg.db.selectFrom(TABLE).select('data').where('listing_id', '=', listingId).execute();
+                const rows = await db().selectFrom(TABLE).select('data').where('listing_id', '=', listingId).execute();
                 return rows.map(restore);
             },
             findWaitingSince: async (deadline) => {
                 // ISO timestamps in UTC sort as text, so the snapshot field is compared as it is stored.
-                const rows = await pg.db
+                const rows = await db()
                     .selectFrom(TABLE)
                     .select('data')
                     .where('status', '=', 'signing')

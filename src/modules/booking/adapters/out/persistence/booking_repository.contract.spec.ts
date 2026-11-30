@@ -8,6 +8,7 @@ import { newId, type ListingId } from '../../../../../shared/kernel/ids.ts';
 import { bookingPolicyFor } from '../../../domain/booking_policy.ts';
 import { Booking } from '../../../domain/booking.ts';
 import { inMemoryBookingPersistence } from './in_memory.ts';
+import { bookingSchema } from './postgres_schema.ts';
 import { postgresBookingPersistence } from './postgres.ts';
 
 const now = new Date('2030-01-01T00:00:00.000Z');
@@ -25,7 +26,7 @@ const booking = (mode: 'instant' | 'request' = 'request', listingId: ListingId =
 
 persistenceContract(
     'BookingRepository contract',
-    { inMemory: inMemoryBookingPersistence, postgres: postgresBookingPersistence },
+    { inMemory: inMemoryBookingPersistence, postgres: postgresBookingPersistence, schema: bookingSchema },
     (storage) => {
         itBehavesLikeARepository({
             repository: () => storage().bookings,

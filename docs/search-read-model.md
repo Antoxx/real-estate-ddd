@@ -401,64 +401,29 @@ export type ListingSearchIndex = {
 
 ## 8. Миграции
 
-Файл: [`shared/infra/persistence/postgres/migrations.ts`](../src/shared/infra/persistence/postgres/migrations.ts),
-две миграции. Первая, `002_listing_search`, делает три вещи по порядку.
+Таблицы read-модели принадлежат модулю `listing` и описаны в его схеме:
+[`listing/adapters/out/persistence/postgres_schema.ts`](../src/modules/listing/adapters/out/persistence/postgres_schema.ts).
 
-**Создаёт таблицу и индексы.**
+| Миграция модуля | Что делает |
+|---|---|
+| `002_search` | Создаёт `listing_search` с индексами и удаляет из `listing_listings` колонки `property_kind` и `price_amount`: кроме поиска их никто не читал |
+| `003_search_busy_dates` | Создаёт `listing_search_busy` с индексом |
 
-**Наполняет её.** Read-модель — производные данные, и на момент миграции в базе уже могут быть
-опубликованные объявления. Миграция переносит их одним запросом: соединяет `listing_listings` с
-`property_properties`, берёт адрес из снимка объекта и валюту из снимка объявления.
+Обе таблицы создаются **пустыми**. Read-модель собирается из данных трёх модулей: объявлений,
+адресов объектов и календарей. Миграция модуля не читает таблицы другого модуля, поэтому наполнить
+модель она не может. Это делает пересборка (раздел 12): она идёт через фасады и события, как и
+обычная работа.
 
-```sql
-insert into listing_search
-select l.id, l.property_id, l.property_kind, l.offer_type, l.price_amount,
-       coalesce(l.data #>> '{offer,price,currency}',
-                l.data #>> '{offer,monthlyRent,currency}',
-                l.data #>> '{offer,nightlyRate,currency}'),
-       p.data #>> '{address,country}', p.data #>> '{address,city}',
-       p.data #>> '{address,street}', p.data #>> '{address,building}'
-from listing_listings l
-join property_properties p on p.id = l.property_id
-where l.status = 'published'
-```
+На практике это значит одно: если миграции применяются к базе, где уже есть опубликованные
+объявления, после них нужно выполнить `npm run search:rebuild`. В новой базе наполнять нечего.
 
-`coalesce` по трём путям повторяет логику `headlinePrice`: у продажи валюта лежит в `offer.price`,
-у длительной аренды — в `offer.monthlyRent`, у посуточной — в `offer.nightlyRate`.
+### Как было раньше
 
-Здесь миграция читает таблицу другого модуля, хотя коду это запрещено. Это допустимо, потому что
-миграции уже централизованы в `shared/infra` (известное упрощение проекта) и выполняются один раз.
-Код приложения после этого получает адрес только через фасад.
-
-**Удаляет старые колонки.** `property_kind` и `price_amount` в `listing_listings` существовали
-только ради поиска. После переноса их никто не читает, и миграция их удаляет. Порядок важен:
-перенос использует эти колонки, поэтому удаление идёт последним.
-
-### Занятые даты
-
-Миграция `003_listing_search_busy` создаёт вторую таблицу и наполняет её из календарей: разворачивает
-массив `entries` каждого снимка в строки.
-
-```sql
-insert into listing_search_busy
-select c.id, e ->> 'ref', (e #>> '{range,from}')::date, (e #>> '{range,to}')::date
-from booking_calendars c
-cross join lateral jsonb_array_elements(c.data -> 'entries') e
-```
-
-Просроченные удержания, которые ещё лежат в календаре, тоже попадут в таблицу. Это согласуется с
-поведением после миграции: их уберёт таймер, как и любые другие.
-
-### Как это проверено
-
-Перенос проверялся на данных, созданных прежней версией кода: три опубликованных объявления разных
-видов (продажа в рублях, длительная аренда в долларах, посуточная в евро) и один черновик. После
-миграции в `listing_search` оказались три строки с верными ценой, валютой и адресом, черновик не
-попал, поиск по городу нашёл объявление.
-
-Вторая миграция проверялась так же: прежняя версия создала мгновенную бронь и заявку с удержанием
-на двух объявлениях. После миграции в `listing_search_busy` оказались обе записи, и поиск по
-пересекающимся датам вернул только свободное объявление, а по смежным — оба.
+Когда миграции лежали общим списком, они наполняли модель сами, одним запросом с соединением
+`listing_listings`, `property_properties` и `booking_calendars`. Это работало, но привязывало
+миграции `listing` к чужим таблицам: модуль нельзя было ни мигрировать отдельно, ни вынести в свою
+базу. Базы, мигрированные тем способом, уже наполнены; новый мигратор принимает их историю как
+есть и ничего не выполняет повторно.
 
 ## 9. Что обещает API
 
@@ -645,8 +610,9 @@ curl -X POST -H "X-Ops-Token: $OPS_TOKEN" localhost:3000/ops/search/rebuild   # 
    `PropertyDirectory`.
 3. Заполнение в `showInSearch`.
 4. Оба адаптера: фильтр в `in_memory.ts`, колонка и условие в `postgres.ts`.
-5. Тип таблицы в `Database` и новая миграция. Миграция должна заполнить колонку для уже
-   опубликованных объявлений, иначе они выпадут из фильтра.
+5. Тип таблицы и новая миграция в `postgres_schema.ts` модуля. После миграции — `npm run
+   search:rebuild`: он заполнит новую колонку для уже опубликованных объявлений, иначе они выпадут
+   из фильтра.
 6. Параметр `min_area` в zod-схеме роутера.
 7. Сценарий в `test/e2e.spec.ts`, строка в таблице API в `README.md`.
 
@@ -691,7 +657,7 @@ await ctx.events.publish(listing.pullEvents());
 | Адаптер в памяти | `src/modules/listing/adapters/out/persistence/in_memory.ts` |
 | Адаптер PostgreSQL | `src/modules/listing/adapters/out/persistence/postgres.ts` |
 | Таблица простых строк в памяти | `src/shared/infra/persistence/in_memory.ts`, `InMemoryTable` |
-| Миграции | `src/shared/infra/persistence/postgres/migrations.ts`, `002_listing_search` и `003_listing_search_busy` |
+| Таблицы и миграции | `src/modules/listing/adapters/out/persistence/postgres_schema.ts`, `002_search` и `003_search_busy_dates` |
 | Пересборка карточек | `src/modules/listing/application/use_cases/search_index.ts`, `rebuildSearchCards` |
 | Повторное объявление занятых дат | `src/modules/booking/application/use_cases/republish_taken_dates.ts` |
 | Сборка двух шагов в одну операцию | `src/main/composition_root.ts`, `rebuildSearch` |
