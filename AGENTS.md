@@ -128,7 +128,10 @@ test/                     сквозные сценарии по HTTP
 
 **Новый метод репозитория**
 
-Реализуй его в обоих файлах — `in_memory.ts` и `postgres.ts` — с одинаковым поведением.
+Реализуй его в обоих файлах — `in_memory.ts` и `postgres.ts` — с одинаковым поведением и добавь
+случай в контрактный тест модуля (`adapters/out/persistence/*.contract.spec.ts`): он выполняется
+на обоих адаптерах и ловит расхождение. Каркас — в
+`shared/infra/persistence/contract_testing.ts`.
 Если запросу нужна колонка, добавь её в `Database` и новой миграцией в
 `shared/infra/persistence/postgres/migrations.ts`. Применённую миграцию не редактируй.
 

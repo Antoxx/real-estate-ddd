@@ -1,4 +1,5 @@
 import type { InMemoryDatabase } from '../../../../../shared/infra/persistence/in_memory.ts';
+import { conflict } from '../../../../../shared/kernel/errors.ts';
 import { overlaps } from '../../../../../shared/kernel/dates.ts';
 import type { BusyDates, ListingCard, ListingRepository, ListingSearchIndex } from '../../../application/ports.ts';
 import { Listing, type ListingSnapshot } from '../../../domain/listing.ts';
@@ -14,7 +15,25 @@ export function inMemoryListingPersistence(db: InMemoryDatabase): {
     const busyId = (listingId: string, ref: string) => `${listingId}:${ref}`;
     return {
         listings: {
-            save: async (listing) => store.save(listing, listing.toSnapshot()),
+            save: async (listing) => {
+                // The same safety net as the unique index of the PostgreSQL adapter.
+                const isDuplicate =
+                    listing.isActive &&
+                    store.find(
+                        (row) =>
+                            row.propertyId === listing.propertyId &&
+                            row.offer.type === listing.offer.type &&
+                            row.status !== 'closed' &&
+                            row.id !== listing.id,
+                    ).length > 0;
+                if (isDuplicate) {
+                    throw conflict(
+                        'duplicate_listing',
+                        `The property already has an active ${listing.offer.type} listing`,
+                    );
+                }
+                store.save(listing, listing.toSnapshot());
+            },
             findById: async (id) => {
                 const row = store.get(id);
                 return row ? Listing.restore(row) : null;
