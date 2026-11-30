@@ -1914,6 +1914,11 @@
             ],
             "additionalProperties": {}
           },
+          "eventVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "requestId": {
             "type": [
               "string",
@@ -1939,6 +1944,7 @@
           "id",
           "subscriber",
           "event",
+          "eventVersion",
           "requestId",
           "attempts",
           "lastError",

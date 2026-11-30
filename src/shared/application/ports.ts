@@ -1,4 +1,4 @@
-import type { DomainEvent } from '../kernel/domain_event.ts';
+import type { DomainEvent, EventHistory } from '../kernel/domain_event.ts';
 import type { AccountId } from '../kernel/ids.ts';
 
 /** Who performs a use case. Comes from the inbound adapter. */
@@ -26,6 +26,14 @@ export type UnitOfWork = {
  */
 export type EventPublisher = {
     publish(events: readonly DomainEvent[]): Promise<void>;
+};
+
+/**
+ * Where a context that publishes events declares how their shapes have changed. An event type
+ * that is never declared has had one shape only: version 1.
+ */
+export type EventCatalog = {
+    declare(histories: readonly EventHistory[]): void;
 };
 
 /**

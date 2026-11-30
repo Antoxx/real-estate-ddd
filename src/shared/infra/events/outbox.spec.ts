@@ -323,6 +323,94 @@ function suite(name: string, connect: () => Promise<Storage>, isEnabled = true) 
             ]);
         });
 
+        describe('versions of events', () => {
+            type Renamed = { type: 'deal.renamed'; dealId: string; title?: string; label?: string; tags?: string[] };
+            const seen: unknown[] = [];
+            const listen = () => {
+                seen.length = 0;
+                bus.subscribeAsync<Renamed>('mail', 'deal.renamed', async (event) => void seen.push(event));
+            };
+            /** Version 2 renamed `title` to `label`; version 3 added `tags`. */
+            const declareThreeVersions = () =>
+                bus.declare([
+                    {
+                        type: 'deal.renamed',
+                        version: 3,
+                        upcasts: {
+                            1: ({ title, ...rest }) => ({ ...rest, label: title }),
+                            2: (event) => ({ ...event, tags: [] }),
+                        },
+                    },
+                ]);
+            /** Puts a message into the outbox as code of another age would have stored it. */
+            const stored = (event: Renamed, eventVersion: number) =>
+                storage.uow.run(() =>
+                    storage.outbox.add([{ subscriber: 'mail', event, eventVersion, requestId: null }], clock.now()),
+                );
+
+            it('stores an event under the version the code records now, and delivers it as it is', async () => {
+                listen();
+                declareThreeVersions();
+                const event: Renamed = { type: 'deal.renamed', dealId: 'd1', label: 'new', tags: ['a'] };
+
+                await storage.uow.run(() => bus.publish([event]));
+                await relay.drain();
+
+                expect(seen).toEqual([event]);
+            });
+
+            it('brings an event stored by older code to the shape of today, step by step', async () => {
+                listen();
+                declareThreeVersions();
+                await stored({ type: 'deal.renamed', dealId: 'd1', title: 'first' }, 1);
+                await stored({ type: 'deal.renamed', dealId: 'd2', label: 'second' }, 2);
+
+                await relay.drain();
+
+                expect(seen).toEqual([
+                    { type: 'deal.renamed', dealId: 'd1', label: 'first', tags: [] },
+                    { type: 'deal.renamed', dealId: 'd2', label: 'second', tags: [] },
+                ]);
+            });
+
+            it('treats an event type that was never declared as having one shape', async () => {
+                listen();
+                await stored({ type: 'deal.renamed', dealId: 'd1', title: 'only' }, 1);
+
+                await relay.drain();
+
+                expect(seen).toEqual([{ type: 'deal.renamed', dealId: 'd1', title: 'only' }]);
+            });
+
+            it('does not guess at an event stored by newer code: it is given up on, and says why', async () => {
+                listen();
+                declareThreeVersions();
+                await stored({ type: 'deal.renamed', dealId: 'd1' }, 4);
+
+                for (let attempt = 0; attempt < 4; attempt += 1) {
+                    await relay.drain();
+                    wait(10 * RETRY_DELAY_SEC);
+                }
+
+                expect(seen).toEqual([]);
+                expect(await relay.listDead(10)).toMatchObject([
+                    { eventVersion: 4, lastError: 'deal.renamed of version 4 is newer than this code knows (3)' },
+                ]);
+            });
+
+            it('refuses a history with a gap, a history declared twice, and a version that is not one', () => {
+                const step = (event: Record<string, unknown>) => event;
+
+                expect(() => bus.declare([{ type: 'a', version: 3, upcasts: { 1: step } }])).toThrow(
+                    /no step from version 2 to 3/,
+                );
+                expect(() => bus.declare([{ type: 'b', version: 2 }])).toThrow(/no step from version 1 to 2/);
+                expect(() => bus.declare([{ type: 'c', version: 0 }])).toThrow(/whole number, 1 or more/);
+                bus.declare([{ type: 'd', version: 1 }]);
+                expect(() => bus.declare([{ type: 'd', version: 1 }])).toThrow(/already declared/);
+            });
+        });
+
         it('refuses a second handler under the same subscriber name', () => {
             bus.subscribeAsync('mail', 'deal.signed', async () => {});
 

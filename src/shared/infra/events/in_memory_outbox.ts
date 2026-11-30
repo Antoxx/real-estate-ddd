@@ -45,8 +45,8 @@ export function inMemoryOutbox(db: InMemoryDatabase): OutboxStore {
             if (!next) {
                 return null;
             }
-            const { id, subscriber, event, requestId, attempts } = next;
-            return { id, subscriber, event, requestId, attempts };
+            const { id, subscriber, event, eventVersion, requestId, attempts } = next;
+            return { id, subscriber, event, eventVersion, requestId, attempts };
         },
         markDone: async (id, now) => update(id, { status: 'done', processedAt: now.toISOString() }),
         markFailed: async (id, error, retryAt) => {
@@ -84,10 +84,11 @@ export function inMemoryOutbox(db: InMemoryDatabase): OutboxStore {
                 .find((row) => row.status === 'dead')
                 .sort((a, b) => a.order - b.order)
                 .slice(0, limit)
-                .map(({ id, subscriber, event, requestId, attempts, lastError, createdAt }) => ({
+                .map(({ id, subscriber, event, eventVersion, requestId, attempts, lastError, createdAt }) => ({
                     id,
                     subscriber,
                     event,
+                    eventVersion,
                     requestId,
                     attempts,
                     lastError,

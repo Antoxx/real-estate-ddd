@@ -67,7 +67,9 @@ export function createOutboxRelay(options: OutboxRelayOptions) {
                 if (!taken) {
                     return;
                 }
-                const { subscriber, event } = taken;
+                const { subscriber } = taken;
+                // The message may have been stored by older code: bring it to the shape of today.
+                const event = bus.upcast(taken.event, taken.eventVersion);
                 const handler = bus.asyncHandler(subscriber, event.type);
                 if (!handler) {
                     throw new Error(`No handler is registered for ${subscriber} and ${event.type}`);

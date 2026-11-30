@@ -13,6 +13,7 @@ type OutboxTables = {
         subscriber: string;
         type: string;
         payload: unknown;
+        event_version: Generated<number>;
         request_id: string | null;
         status: Generated<string>;
         attempts: Generated<number>;
@@ -48,6 +49,11 @@ export const outboxSchema: ModuleSchema = {
                 `create index outbox_pending on outbox_messages (id) where status = 'pending'`,
             ),
         },
+        {
+            name: '002_event_version',
+            // What is already waiting was stored before shapes were numbered: it counts as version 1.
+            up: statements('alter table outbox_messages add column event_version integer not null default 1'),
+        },
     ],
 };
 
@@ -63,6 +69,7 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
                         subscriber: message.subscriber,
                         type: message.event.type,
                         payload: sql`${JSON.stringify(message.event)}::jsonb`,
+                        event_version: message.eventVersion,
                         request_id: message.requestId,
                         next_attempt_at: now,
                         created_at: now,
@@ -74,7 +81,7 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
             // SKIP LOCKED: a second relay takes the next message instead of waiting for this one.
             const row = await db()
                 .selectFrom(TABLE)
-                .select(['id', 'subscriber', 'payload', 'request_id', 'attempts'])
+                .select(['id', 'subscriber', 'payload', 'event_version', 'request_id', 'attempts'])
                 .where('status', '=', 'pending')
                 .where('next_attempt_at', '<=', now)
                 .orderBy('id')
@@ -87,6 +94,7 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
                     id: row.id,
                     subscriber: row.subscriber,
                     event: row.payload as DomainEvent,
+                    eventVersion: row.event_version,
                     requestId: row.request_id,
                     attempts: row.attempts,
                 }) ??
@@ -137,7 +145,16 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
         listDead: async (limit) => {
             const rows = await db()
                 .selectFrom(TABLE)
-                .select(['id', 'subscriber', 'payload', 'request_id', 'attempts', 'last_error', 'created_at'])
+                .select([
+                    'id',
+                    'subscriber',
+                    'payload',
+                    'event_version',
+                    'request_id',
+                    'attempts',
+                    'last_error',
+                    'created_at',
+                ])
                 .where('status', '=', 'dead')
                 .orderBy('id')
                 .limit(limit)
@@ -146,6 +163,7 @@ export function postgresOutbox(pg: PostgresContext): OutboxStore {
                 id: row.id,
                 subscriber: row.subscriber,
                 event: row.payload as DomainEvent,
+                eventVersion: row.event_version,
                 requestId: row.request_id,
                 attempts: row.attempts,
                 lastError: row.last_error,

@@ -5,13 +5,15 @@ export type OutboxMessage = {
     id: string;
     subscriber: string;
     event: DomainEvent;
+    /** The version of the shape the event was stored in; see `EventHistory`. */
+    eventVersion: number;
     /** The request that caused the event, to keep its id in the logs of the delivery. */
     requestId: string | null;
     /** How many deliveries have failed so far. */
     attempts: number;
 };
 
-export type NewOutboxMessage = Pick<OutboxMessage, 'subscriber' | 'event' | 'requestId'>;
+export type NewOutboxMessage = Pick<OutboxMessage, 'subscriber' | 'event' | 'eventVersion' | 'requestId'>;
 
 export type OutboxStats = {
     pending: number;
@@ -26,6 +28,7 @@ export type DeadMessage = {
     id: string;
     subscriber: string;
     event: DomainEvent;
+    eventVersion: number;
     requestId: string | null;
     attempts: number;
     lastError: string | null;

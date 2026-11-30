@@ -21,6 +21,7 @@ const deadMessageSchema = z
         subscriber: z.string(),
         /** An event of any type: its own fields beside `type`. */
         event: z.looseObject({ type: z.string() }),
+        eventVersion: z.number().int(),
         requestId: z.string().nullable(),
         attempts: z.number().int(),
         lastError: z.string().nullable(),
