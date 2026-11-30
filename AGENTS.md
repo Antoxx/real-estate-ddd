@@ -9,7 +9,8 @@
 ```bash
 npm run dev          # сервер с хранилищем в памяти, порт 3000
 npm run typecheck    # tsc --noEmit
-npm run lint         # ESLint + правила архитектуры (dependency-cruiser)
+npm run lint         # ESLint + правила архитектуры (dependency-cruiser) + актуальность openapi.json
+npm run openapi      # перезаписать openapi.json после изменения маршрутов или схем
 npm run format       # prettier + автоисправления ESLint
 npm test             # vitest на хранилище в памяти
 ```
@@ -119,7 +120,9 @@ test/                     сквозные сценарии по HTTP
    охватывает несколько агрегатов — функцией доменного сервиса там же.
 2. Файл в `application/use_cases/`, регистрация в `application/index.ts`.
 3. Нужна внешняя зависимость — новый порт в `application/ports.ts` и адаптер в `adapters/out/`.
-4. Маршрут и zod-схема в `adapters/in/http/router.ts`.
+4. Маршрут в `adapters/in/http/router.ts` через `documentedRouter`: описание, схема запроса и
+   схема ответа объявляются вместе с обработчиком. Затем `npm run openapi`. Подробно —
+   в [docs/api-contract.md](./docs/api-contract.md).
 5. Сценарий в `test/e2e.spec.ts`, строка в таблице API в `README.md`.
 
 **Новый метод репозитория**

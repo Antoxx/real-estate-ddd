@@ -188,8 +188,10 @@ export type BookingUseCases = ReturnType<typeof bookingUseCases>;
 
 Входной адаптер переводит внешний вызов в вызов use case и ничего не решает сам.
 
-- `http/router.ts` — функция `bookingRouter(useCases): Router`. Обработчик делает три вещи:
-  разбирает вход zod-схемой, берёт `Actor` из запроса, вызывает use case. Ошибки не ловит.
+- `http/router.ts` — функция `bookingRouter(useCases): Router`. Маршрут объявляется через
+  `documentedRouter` вместе с описанием: схемой запроса и схемой ответа. Из этих описаний
+  собирается `openapi.json`, так что контракт не может разойтись с маршрутами. Обработчик делает
+  три вещи: разбирает вход zod-схемой, берёт `Actor` из запроса, вызывает use case. Ошибки не ловит.
 - `scheduler/` — то же для таймера: вызывает use case по расписанию.
 - `events/` — то же для события другого модуля: функция `subscribeToDealEvents(events, useCases)`
   подписывается на шине и переводит событие во входные данные своего use case.

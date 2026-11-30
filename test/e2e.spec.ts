@@ -1,6 +1,8 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/main/composition_root.ts';
+import { errorSchema } from '../src/shared/infra/http/http.ts';
+import { findRouteDoc } from '../src/shared/infra/http/openapi.ts';
 import { silentLogger } from '../src/shared/infra/logging/logger.ts';
 import { inMemoryPersistence, postgresPersistence, type Persistence } from '../src/main/persistence.ts';
 import { connectTestDatabase, TEST_DATABASE_URL } from '../src/shared/infra/persistence/postgres/testing.ts';
@@ -36,6 +38,15 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
         });
         afterAll(() => persistence.close());
 
+        /** Every answer of every scenario must be what the description of the API promises. */
+        const assertDescribed = (method: string, path: string, status: number, body: unknown) => {
+            const doc = findRouteDoc(system.apiDocs, method, path);
+            expect(doc, `${method.toUpperCase()} ${path} is not described`).toBeDefined();
+            const schema = status === doc?.status ? doc.response : errorSchema;
+            const result = schema.safeParse(body);
+            expect(result.error?.issues, `${method.toUpperCase()} ${path} answered ${status}`).toBeUndefined();
+        };
+
         const call = async (
             method: 'get' | 'post',
             path: string,
@@ -49,6 +60,7 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             }
             const response = await pending.send(body as object);
             expect(response.status, JSON.stringify(response.body)).toBe(expected);
+            assertDescribed(method, path, response.status, response.body);
             return response.body;
         };
         const account = async (accountName: string): Promise<string> =>

@@ -1,33 +1,73 @@
-import { Router } from 'express';
+import type { Router } from 'express';
 import { z } from 'zod';
+import { documentedRouter } from '../../../../../shared/infra/http/api.ts';
 import {
     actorOf,
     dateSchema,
     idParam,
+    idSchema,
+    moneyOutSchema,
     moneySchema,
     offerTypeSchema,
     parse,
     propertyKindSchema,
+    snapshotFields,
 } from '../../../../../shared/infra/http/http.ts';
 import { dateRange } from '../../../../../shared/kernel/dates.ts';
 import { asId } from '../../../../../shared/kernel/ids.ts';
+import type { Money } from '../../../../../shared/kernel/money.ts';
 import type { ListingUseCases } from '../../../application/index.ts';
+import type { ListingSearchResult } from '../../../application/ports.ts';
+import type { ListingSnapshot } from '../../../domain/listing.ts';
 
-const offerSchema = z.discriminatedUnion('type', [
-    z.object({ type: z.literal('sale'), price: moneySchema }),
-    z.object({
-        type: z.literal('long_term_rent'),
-        monthlyRent: moneySchema,
-        deposit: moneySchema,
-        minTermMonths: z.number().int(),
-    }),
-    z.object({
-        type: z.literal('short_term_rent'),
-        nightlyRate: moneySchema,
-        minNights: z.number().int(),
-        bookingMode: z.enum(['instant', 'request']),
-    }),
-]);
+/** The same shape for a request and for an answer; only an answer refuses fields it does not know. */
+const offerShape = (object: typeof z.object | typeof z.strictObject, money: z.ZodType<Money>) =>
+    z.discriminatedUnion('type', [
+        object({ type: z.literal('sale'), price: money }),
+        object({
+            type: z.literal('long_term_rent'),
+            monthlyRent: money,
+            deposit: money,
+            minTermMonths: z.number().int(),
+        }),
+        object({
+            type: z.literal('short_term_rent'),
+            nightlyRate: money,
+            minNights: z.number().int(),
+            bookingMode: z.enum(['instant', 'request']),
+        }),
+    ]);
+const offerSchema = offerShape(z.object, moneySchema);
+const listingSchema = z
+    .strictObject({
+        ...snapshotFields<'Listing'>(),
+        propertyId: idSchema<'Property'>(),
+        propertyKind: propertyKindSchema,
+        publishedBy: idSchema<'Account'>(),
+        offer: offerShape(z.strictObject, moneyOutSchema),
+        status: z.enum(['draft', 'published', 'suspended', 'closed']),
+    })
+    .meta({ id: 'Listing' }) satisfies z.ZodType<ListingSnapshot>;
+const searchResultSchema = z
+    .strictObject({
+        items: z.array(
+            z.strictObject({
+                id: idSchema<'Listing'>(),
+                propertyId: idSchema<'Property'>(),
+                propertyKind: propertyKindSchema,
+                offerType: offerTypeSchema,
+                price: moneyOutSchema,
+                address: z.strictObject({
+                    country: z.string(),
+                    city: z.string(),
+                    street: z.string(),
+                    building: z.string(),
+                }),
+            }),
+        ),
+        total: z.number().int(),
+    })
+    .meta({ id: 'ListingSearchResult' }) satisfies z.ZodType<ListingSearchResult>;
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 
@@ -61,23 +101,40 @@ const searchSchema = z
 
 /** HTTP routes of the context: parses the request, calls a use case, sends the result. */
 export function listingRouter(useCases: ListingUseCases): Router {
-    const router = Router();
-    router.post('/listings', async (req, res) => {
-        const body = parse(createSchema, req.body);
-        res.status(201).json(
-            await useCases.createListing(actorOf(res), { ...body, propertyId: asId(body.propertyId) }),
-        );
-    });
-    router.get('/listings', async (req, res) => {
-        res.json(await useCases.searchListings(parse(searchSchema, req.query)));
-    });
-    router.get('/listings/:id', async (req, res) => {
+    const api = documentedRouter('Listings');
+    api.post(
+        '/listings',
+        { summary: 'Create a draft listing for a property', body: createSchema, status: 201, response: listingSchema },
+        async (req, res) => {
+            const body = parse(createSchema, req.body);
+            res.status(201).json(
+                await useCases.createListing(actorOf(res), { ...body, propertyId: asId(body.propertyId) }),
+            );
+        },
+    );
+    api.get(
+        '/listings',
+        {
+            summary: 'Search published listings, cheapest first. With dates: short-term listings free for the stay',
+            auth: 'none',
+            query: searchSchema,
+            response: searchResultSchema,
+        },
+        async (req, res) => {
+            res.json(await useCases.searchListings(parse(searchSchema, req.query)));
+        },
+    );
+    api.get('/listings/:id', { summary: 'Get a listing', auth: 'none', response: listingSchema }, async (req, res) => {
         res.json(await useCases.getListing(idParam(req)));
     });
     for (const action of ['publish', 'suspend', 'close'] as const) {
-        router.post(`/listings/:id/${action}`, async (req, res) => {
-            res.json(await useCases.changeListingStatus(actorOf(res), idParam(req), action));
-        });
+        api.post(
+            `/listings/:id/${action}`,
+            { summary: `The owner or an agent with a mandate: ${action} the listing`, response: listingSchema },
+            async (req, res) => {
+                res.json(await useCases.changeListingStatus(actorOf(res), idParam(req), action));
+            },
+        );
     }
-    return router;
+    return api.router;
 }

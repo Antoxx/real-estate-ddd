@@ -23,7 +23,7 @@ npm run dev
 
 ```bash
 npm run typecheck
-npm run lint                # ESLint и правила архитектуры (dependency-cruiser)
+npm run lint                # ESLint, правила архитектуры (dependency-cruiser), актуальность openapi.json
 npm test                    # на хранилище в памяти
 TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate npm test   # ещё и на PostgreSQL
 ```
@@ -32,6 +32,10 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 индекса, `pre-push` — `typecheck`, `lint` и `test`. Хуки включаются при `npm install`.
 
 ## API
+
+Полный контракт с формами запросов и ответов — в [openapi.json](./openapi.json); работающий сервер
+отдаёт его по `GET /openapi.json`. Он получается из кода: `npm run openapi` перезаписывает файл, а
+`npm run lint` падает, если файл устарел. Таблица ниже — краткий обзор.
 
 Аутентификация — заглушка: id аккаунта в заголовке `X-Account-Id`. Суммы — в минорных единицах.
 

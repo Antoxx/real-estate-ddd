@@ -70,10 +70,23 @@ export function parse<T>(schema: z.ZodType<T>, data: unknown): T {
     return result.data;
 }
 
+/** An id in a response. The brand exists only for the compiler; on the wire it is a string. */
+export const idSchema = <T extends string>() => z.string() as unknown as z.ZodType<Id<T>>;
+
+/** What every aggregate snapshot starts with. */
+export const snapshotFields = <T extends string>() => ({ id: idSchema<T>(), version: z.number().int() });
+
+/** The body of every refused request. */
+export const errorSchema = z
+    .strictObject({ error: z.strictObject({ code: z.string(), message: z.string() }) })
+    .meta({ id: 'Error' });
+
 export const moneySchema = z.object({
     amount: z.number().int().nonnegative(),
     currency: z.string().regex(/^[A-Z]{3}$/),
 });
+/** Money in a response: nothing but the two fields. */
+export const moneyOutSchema = z.strictObject({ amount: z.number().int(), currency: z.string() }).meta({ id: 'Money' });
 export const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const offerTypeSchema = z.enum(OFFER_TYPES);
 export const propertyKindSchema = z.enum(PROPERTY_KINDS);

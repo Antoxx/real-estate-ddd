@@ -14,7 +14,9 @@
     "migrate": "tsx src/main/migrate.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . && depcruise src",
+    "lint": "eslint . && depcruise src && npm run --silent openapi:check",
+    "openapi": "tsx src/main/openapi.ts",
+    "openapi:check": "tsx src/main/openapi.ts --check",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" && eslint . --fix",
     "test": "vitest run",
     "test:watch": "vitest"

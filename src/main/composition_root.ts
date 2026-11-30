@@ -11,12 +11,15 @@ import { createEventBus } from '../shared/infra/events/event_bus.ts';
 import { createOutboxRelay } from '../shared/infra/events/outbox_relay.ts';
 import { FakeNotifier } from '../shared/infra/fake_notifier.ts';
 import { FakePaymentGateway } from '../shared/infra/fake_payment_gateway.ts';
+import { apiDocsOf } from '../shared/infra/http/api.ts';
+import { buildOpenApi } from '../shared/infra/http/openapi.ts';
 import { opsRouter } from '../shared/infra/http/ops_router.ts';
 import { actorMiddleware, errorHandler, requestLogMiddleware } from '../shared/infra/http/http.ts';
 import { systemClock } from '../shared/infra/system_clock.ts';
 import type { Persistence } from './persistence.ts';
 
 const DEFAULT_LEASE_SIGNING_TIMEOUT_MIN = 10;
+const API_INFO = { title: 'real-estate-ddd', version: '0.1.0' };
 
 export type AppOptions = {
     persistence: Persistence;
@@ -99,14 +102,24 @@ export function buildApp(options: AppOptions) {
     const app: Express = express();
     app.use(requestLogMiddleware(logger, clock));
     app.use(express.json());
-    if (options.opsToken) {
-        app.use(opsRouter(outbox, options.opsToken));
+    const routers = [identity, property, agency, listing, booking, deal].map((module) => module.router);
+    const operations = options.opsToken ? [opsRouter(outbox, options.opsToken)] : [];
+    // Every route is declared with its description, so the document cannot name a route that
+    // does not exist or miss one that does.
+    const apiDocs = [...routers, ...operations].flatMap(apiDocsOf);
+    const openApi = buildOpenApi(apiDocs, API_INFO);
+
+    app.get('/openapi.json', (_req, res) => {
+        res.json(openApi);
+    });
+    for (const router of operations) {
+        app.use(router);
     }
     app.use(actorMiddleware(identity.facade));
-    for (const module of [identity, property, agency, listing, booking, deal]) {
-        app.use(module.router);
+    for (const router of routers) {
+        app.use(router);
     }
     app.use(errorHandler(logger));
 
-    return { app, payments, notifier, booking, deal, outbox };
+    return { app, payments, notifier, booking, deal, outbox, apiDocs, openApi };
 }
