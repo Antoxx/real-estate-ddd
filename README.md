@@ -44,6 +44,8 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 двигаются. Бронировать может только аккаунт с сохранённой картой. Подробно — в
 [docs/payments.md](./docs/payments.md).
 
+Что улучшать дальше — в [docs/roadmap.md](./docs/roadmap.md).
+
 Суммы — в минорных единицах.
 
 | Метод и путь | Действие |
