@@ -155,6 +155,13 @@ const MIGRATIONS: Record<string, Migration> = {
             }
         },
     },
+    '007_lease_signing_attempt': {
+        async up(db: Kysely<unknown>) {
+            // Attempts are numbered from now on. What was reserved before carries the bare id of
+            // the deal as its reference, which reads as attempt 0.
+            await sql.raw(`update deal_deals set data = data || '{"signingAttempt": 0}'::jsonb`).execute(db);
+        },
+    },
 };
 
 /** Applies the migrations that have not been applied yet. */

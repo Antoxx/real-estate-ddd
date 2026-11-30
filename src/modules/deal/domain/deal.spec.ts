@@ -34,8 +34,6 @@ function signingLease(): Deal {
     return deal;
 }
 
-const types = (deal: Deal) => deal.pullEvents().map((event) => event.type);
-
 describe('Deal', () => {
     it('records nothing until the deal is signed', () => {
         expect(agreedDeal(LEASE).pullEvents()).toEqual([]);
@@ -96,6 +94,7 @@ describe('signing a lease', () => {
                 dealId: deal.id,
                 ...FACTS,
                 lease: { from: '2030-04-01', to: '2031-04-01' },
+                reservationRef: `${deal.id}:1`,
             },
         ]);
     });
@@ -111,7 +110,7 @@ describe('signing a lease', () => {
     it('becomes signed when the dates are confirmed', () => {
         const deal = signingLease();
 
-        deal.confirmSigning();
+        deal.confirmSigning(1);
 
         expect(deal.status).toBe('signed');
         expect(deal.toSnapshot().signingStartedAt).toBeNull();
@@ -120,10 +119,10 @@ describe('signing a lease', () => {
 
     it('ignores a repeated confirmation', () => {
         const deal = signingLease();
-        deal.confirmSigning();
+        deal.confirmSigning(1);
         deal.pullEvents();
 
-        deal.confirmSigning();
+        deal.confirmSigning(1);
 
         expect(deal.status).toBe('signed');
         expect(deal.pullEvents()).toEqual([]);
@@ -138,7 +137,13 @@ describe('signing a lease', () => {
         expect(deal.isBinding).toBe(false);
         expect(deal.signingFailure).toBe('dates_unavailable');
         expect(deal.pullEvents()).toEqual([
-            { type: 'deal.lease_signing_failed', dealId: deal.id, ...FACTS, reason: 'dates_unavailable' },
+            {
+                type: 'deal.lease_signing_failed',
+                dealId: deal.id,
+                ...FACTS,
+                reason: 'dates_unavailable',
+                reservationRef: `${deal.id}:1`,
+            },
         ]);
     });
 
@@ -147,7 +152,7 @@ describe('signing a lease', () => {
         aborted.abortSigning('dates_unavailable');
         aborted.pullEvents();
         const signed = signingLease();
-        signed.confirmSigning();
+        signed.confirmSigning(1);
         signed.pullEvents();
 
         expect(aborted.abortSigning('dates_unavailable')).toBe(false);
@@ -162,10 +167,12 @@ describe('signing a lease', () => {
         deal.abortSigning('timeout');
         deal.pullEvents();
 
-        deal.confirmSigning();
+        deal.confirmSigning(1);
 
         expect(deal.status).toBe('terms_agreed');
-        expect(types(deal)).toEqual(['deal.lease_dates_not_needed']);
+        expect(deal.pullEvents()).toMatchObject([
+            { type: 'deal.lease_dates_not_needed', reservationRef: `${deal.id}:1` },
+        ]);
     });
 
     it('may be signed again after a failure, with the failure forgotten', () => {
@@ -179,12 +186,77 @@ describe('signing a lease', () => {
         expect(deal.signingFailure).toBeNull();
     });
 
+    describe('after a second attempt has started', () => {
+        const secondAttempt = (): Deal => {
+            const deal = signingLease();
+            deal.abortSigning('timeout');
+            deal.sign(now);
+            deal.pullEvents();
+            return deal;
+        };
+
+        it('names the new attempt', () => {
+            const deal = signingLease();
+            deal.abortSigning('timeout');
+            deal.pullEvents();
+
+            deal.sign(now);
+
+            expect(deal.pullEvents()).toMatchObject([
+                { type: 'deal.lease_signing_started', reservationRef: `${deal.id}:2` },
+            ]);
+        });
+
+        it('does not take the confirmation of the first attempt for its own, and has its dates released', () => {
+            const deal = secondAttempt();
+
+            deal.confirmSigning(1);
+
+            expect(deal.status).toBe('signing');
+            expect(deal.pullEvents()).toMatchObject([
+                { type: 'deal.lease_dates_not_needed', reservationRef: `${deal.id}:1` },
+            ]);
+        });
+
+        it('ignores the refusal of the first attempt', () => {
+            const deal = secondAttempt();
+
+            expect(deal.abortSigning('dates_unavailable', 1)).toBe(false);
+
+            expect(deal.status).toBe('signing');
+            expect(deal.pullEvents()).toEqual([]);
+        });
+
+        it('is signed by its own confirmation, and still releases a late reservation of the first', () => {
+            const deal = secondAttempt();
+
+            deal.confirmSigning(2);
+            deal.confirmSigning(1);
+
+            expect(deal.status).toBe('signed');
+            expect(deal.pullEvents()).toMatchObject([
+                { type: 'deal.signed' },
+                { type: 'deal.lease_dates_not_needed', reservationRef: `${deal.id}:1` },
+            ]);
+        });
+
+        it('fails by its own refusal, under its own reference', () => {
+            const deal = secondAttempt();
+
+            expect(deal.abortSigning('dates_unavailable', 2)).toBe(true);
+
+            expect(deal.pullEvents()).toMatchObject([
+                { type: 'deal.lease_signing_failed', reservationRef: `${deal.id}:2` },
+            ]);
+        });
+    });
+
     it('knows how long it has been waiting', () => {
         const deal = signingLease();
 
         expect(deal.hasWaitedSince(new Date('2030-01-01T09:59:59.000Z'))).toBe(false);
         expect(deal.hasWaitedSince(new Date('2030-01-01T10:00:00.000Z'))).toBe(true);
-        deal.confirmSigning();
+        deal.confirmSigning(1);
         expect(deal.hasWaitedSince(new Date('2031-01-01T00:00:00.000Z'))).toBe(false);
     });
 });

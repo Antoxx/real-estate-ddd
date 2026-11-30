@@ -4,6 +4,7 @@ import { conflict, invariant } from '../../../shared/kernel/errors.ts';
 import { newId, type AccountId, type DealId, type ListingId, type PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { DealClosed, DealSigned, LeaseDatesNotNeeded, LeaseSigningFailed, LeaseSigningStarted } from './events.ts';
+import { reservationRef } from './reservation_ref.ts';
 
 export type DealTerms =
     | { kind: 'purchase'; price: Money }
@@ -21,6 +22,8 @@ export type DealSnapshot = {
     signingStartedAt: string | null;
     /** Why the last attempt to sign a lease failed; null when none has failed. */
     signingFailure: string | null;
+    /** How many times the signing of a lease has been started; names the current attempt. */
+    signingAttempt: number;
 } & Snapshot<DealId>;
 
 /**
@@ -38,6 +41,8 @@ export class Deal extends AggregateRoot<DealId> {
 
     #signingFailure: string | null;
 
+    #signingAttempt: number;
+
     private constructor(
         id: DealId,
         version: number,
@@ -48,11 +53,13 @@ export class Deal extends AggregateRoot<DealId> {
         status: DealStatus,
         signingStartedAt: string | null = null,
         signingFailure: string | null = null,
+        signingAttempt = 0,
     ) {
         super(id, version);
         this.#status = status;
         this.#signingStartedAt = signingStartedAt;
         this.#signingFailure = signingFailure;
+        this.#signingAttempt = signingAttempt;
     }
 
     /** Starts a deal from an application; a lease must start today or later and last the minimal term. */
@@ -88,6 +95,7 @@ export class Deal extends AggregateRoot<DealId> {
             s.status,
             s.signingStartedAt,
             s.signingFailure,
+            s.signingAttempt,
         );
     }
 
@@ -124,40 +132,57 @@ export class Deal extends AggregateRoot<DealId> {
             return;
         }
         this.#move('sign', ['terms_agreed'], 'signing');
+        this.#signingAttempt += 1;
         this.#signingStartedAt = now.toISOString();
         this.#signingFailure = null;
-        const event: LeaseSigningStarted = { ...this.#facts('deal.lease_signing_started'), lease };
+        const event: LeaseSigningStarted = {
+            ...this.#facts('deal.lease_signing_started'),
+            lease,
+            reservationRef: reservationRef(this.id, this.#signingAttempt),
+        };
         this.record(event);
     }
 
     /**
-     * The dates of the lease are reserved. A deal that waits for them becomes signed. A deal that
-     * is already signed ignores a repeated answer. A deal that gave the signing up says the dates
-     * are not needed, so that the reservation is released.
+     * The dates of the lease are reserved for the given attempt.
+     *
+     * The current attempt, still waiting: the deal becomes signed. The current attempt, already
+     * signed: a repeated answer, ignored. Anything else is a reservation nobody waits for: the
+     * attempt was given up, or a newer one has started. The deal says so, and the dates are released.
      */
-    confirmSigning(): void {
-        if (this.#status === 'signing') {
+    confirmSigning(attempt: number): void {
+        const isCurrent = attempt === this.#signingAttempt;
+        if (isCurrent && this.#status === 'signing') {
             this.#status = 'signed';
             this.#signingStartedAt = null;
             this.#recordSigned();
-        } else if (this.#status !== 'signed' && this.#status !== 'closed') {
-            const event: LeaseDatesNotNeeded = this.#facts('deal.lease_dates_not_needed');
+        } else if (!isCurrent || (this.#status !== 'signed' && this.#status !== 'closed')) {
+            const event: LeaseDatesNotNeeded = {
+                ...this.#facts('deal.lease_dates_not_needed'),
+                reservationRef: reservationRef(this.id, attempt),
+            };
             this.record(event);
         }
     }
 
     /**
      * The signing did not go through: the deal is back to agreed terms and may be signed again.
-     * Returns false when the deal does not wait, so a repeated answer changes nothing.
+     * `attempt` is the attempt the refusal is about; without it the current one is given up.
+     * Returns false when the deal does not wait for that attempt, so a repeated or a late answer
+     * changes nothing.
      */
-    abortSigning(reason: string): boolean {
-        if (this.#status !== 'signing') {
+    abortSigning(reason: string, attempt = this.#signingAttempt): boolean {
+        if (this.#status !== 'signing' || attempt !== this.#signingAttempt) {
             return false;
         }
         this.#status = 'terms_agreed';
         this.#signingStartedAt = null;
         this.#signingFailure = reason;
-        const event: LeaseSigningFailed = { ...this.#facts('deal.lease_signing_failed'), reason };
+        const event: LeaseSigningFailed = {
+            ...this.#facts('deal.lease_signing_failed'),
+            reason,
+            reservationRef: reservationRef(this.id, attempt),
+        };
         this.record(event);
         return true;
     }
@@ -204,6 +229,7 @@ export class Deal extends AggregateRoot<DealId> {
             status: this.#status,
             signingStartedAt: this.#signingStartedAt,
             signingFailure: this.#signingFailure,
+            signingAttempt: this.#signingAttempt,
         };
     }
 

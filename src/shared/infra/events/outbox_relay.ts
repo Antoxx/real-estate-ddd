@@ -78,10 +78,13 @@ export function createOutboxRelay(options: OutboxRelayOptions) {
     }
 
     return {
-        /** Delivers everything that is due, one message at a time; returns how many were delivered. */
-        async drain(): Promise<number> {
+        /**
+         * Delivers what is due, one message at a time, at most `limit` of them; returns how many
+         * were delivered. Messages that a delivery publishes are due at once and are taken too.
+         */
+        async drain(limit = DRAIN_LIMIT): Promise<number> {
             let delivered = 0;
-            for (let handled = 0; handled < DRAIN_LIMIT; handled += 1) {
+            for (let handled = 0; handled < limit; handled += 1) {
                 const result = await deliverNext();
                 if (result === 'idle') {
                     break;

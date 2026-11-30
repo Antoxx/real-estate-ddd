@@ -1,5 +1,5 @@
-import type { DealId } from '../../../../shared/kernel/ids.ts';
 import type { Deal } from '../../domain/deal.ts';
+import { parseReservationRef } from '../../domain/reservation_ref.ts';
 import type { DealContext } from '../ports.ts';
 
 /**
@@ -20,29 +20,34 @@ async function save(ctx: DealContext, deal: Deal): Promise<void> {
     await ctx.events.publish(events);
 }
 
-/** The dates are reserved: the lease is signed, or, if it no longer waits, the dates are given back. */
+/**
+ * The dates are reserved under `ref`: the lease is signed, or, if that attempt is over, the
+ * dates are given back.
+ */
 export const confirmLeaseSigning =
     (ctx: DealContext) =>
-    (id: DealId): Promise<void> =>
+    (ref: string): Promise<void> =>
         ctx.uow.run(async () => {
-            const deal = await ctx.deals.findById(id);
+            const { dealId, attempt } = parseReservationRef(ref);
+            const deal = await ctx.deals.findById(dealId);
             if (!deal) {
                 return;
             }
-            deal.confirmSigning();
+            deal.confirmSigning(attempt);
             await save(ctx, deal);
         });
 
-/** The dates were refused: the lease is back to agreed terms and remembers why. */
+/** The dates asked under `ref` were refused: the lease is back to agreed terms and remembers why. */
 export const abortLeaseSigning =
     (ctx: DealContext) =>
-    (id: DealId, reason: string): Promise<void> =>
+    (ref: string, reason: string): Promise<void> =>
         ctx.uow.run(async () => {
-            const deal = await ctx.deals.findById(id);
+            const { dealId, attempt } = parseReservationRef(ref);
+            const deal = await ctx.deals.findById(dealId);
             if (!deal) {
                 return;
             }
-            deal.abortSigning(reason);
+            deal.abortSigning(reason, attempt);
             await save(ctx, deal);
         });
 

@@ -118,7 +118,7 @@ function contract(name: string, create: () => Promise<Subject>, isEnabled = true
             expect(await waiting('2030-01-01T09:59:59.000Z')).not.toContain(lease.id);
             expect(await waiting('2030-01-01T10:00:00.000Z')).toContain(lease.id);
 
-            lease.confirmSigning();
+            lease.confirmSigning(1);
             await subject.deals.save(lease);
             expect(await waiting('2031-01-01T00:00:00.000Z')).not.toContain(lease.id);
         });

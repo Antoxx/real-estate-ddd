@@ -15,6 +15,8 @@ type DealEvent<TType extends string> = {
  */
 export type LeaseSigningStarted = DealEvent<'deal.lease_signing_started'> & {
     readonly lease: DateRange;
+    /** Names this attempt to sign. The dates are to be reserved, answered for and released under it. */
+    readonly reservationRef: string;
 };
 
 /**
@@ -23,13 +25,18 @@ export type LeaseSigningStarted = DealEvent<'deal.lease_signing_started'> & {
  */
 export type LeaseSigningFailed = DealEvent<'deal.lease_signing_failed'> & {
     readonly reason: string;
+    /** The attempt that failed: only what was reserved under it is to be released. */
+    readonly reservationRef: string;
 };
 
 /**
- * Dates were reserved for a lease that no longer waits for them: the answer came after the
- * signing had been given up. Nothing changes in the deal; the reservation must be released.
+ * Dates were reserved for an attempt to sign that is over: the answer came after the signing had
+ * been given up, maybe after a new attempt had started. Nothing changes in the deal; the
+ * reservation of that attempt, and only of that one, must be released.
  */
-export type LeaseDatesNotNeeded = DealEvent<'deal.lease_dates_not_needed'>;
+export type LeaseDatesNotNeeded = DealEvent<'deal.lease_dates_not_needed'> & {
+    readonly reservationRef: string;
+};
 
 /** The deal is signed: the listing is taken. `lease` is the term of a lease, null for a purchase. */
 export type DealSigned = DealEvent<'deal.signed'> & {

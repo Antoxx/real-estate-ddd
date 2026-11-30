@@ -468,6 +468,33 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             await system.outbox.drain();
         });
 
+        it('does not let the answer to an earlier attempt decide a later one', async () => {
+            const { guest, tenant, rentId, dealId, dealNow } = await leaseCase('2030-11-01');
+            const stay = await book(guest, rentId, '2030-11-10', '2030-11-14');
+            await system.outbox.drain();
+            const startedAt = clock.time;
+
+            // The first attempt: the dates are refused, but the refusal is not delivered yet.
+            await call('post', `/deals/${dealId}/sign`, tenant);
+            await system.outbox.drain(1);
+            expect((await dealNow()).status).toBe('signing');
+
+            // The deal gives the first attempt up, the guest leaves, the tenant signs again.
+            clock.time = new Date(startedAt.getTime() + 10 * 60_000);
+            await system.deal.giveUpStuckSignings();
+            await call('post', `/bookings/${stay.id}/cancel`, guest);
+            await call('post', `/deals/${dealId}/sign`, tenant);
+            expect(await dealNow()).toMatchObject({ status: 'signing', signingAttempt: 2 });
+
+            // Everything arrives now, the refusal of the first attempt first.
+            await system.outbox.drain();
+
+            expect(await dealNow()).toMatchObject({ status: 'signed', signingFailure: null });
+            const refused = await book(guest, rentId, '2030-12-01', '2030-12-05', 409);
+            expect(refused.error.code).toBe('listing_not_bookable');
+            clock.time = startedAt;
+        });
+
         it('gives a lease up when nobody answers in time, and releases the dates reserved too late', async () => {
             const { guest, tenant, rentId, dealId, dealNow, told } = await leaseCase('2030-09-01');
             await system.outbox.drain();
