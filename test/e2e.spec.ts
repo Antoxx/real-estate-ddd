@@ -25,7 +25,13 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
 
         beforeAll(async () => {
             persistence = await createPersistence();
-            system = buildApp({ persistence, holdTtlHour: 24, clock, logger: silentLogger });
+            system = buildApp({
+                persistence,
+                holdTtlHour: 24,
+                clock,
+                logger: silentLogger,
+                outboxRetryDelaySec: 30,
+            });
         });
         afterAll(() => persistence.close());
 
@@ -298,6 +304,59 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
                 reference: deal.id,
             });
             await call('post', '/listings', owner, { propertyId, offer: shortTerm('instant') }, 403);
+        });
+
+        it('notifies the applicant about the deal after it has committed, and again after a failure', async () => {
+            const [owner, buyer] = [await account('owner'), await account('buyer')];
+            const propertyId = await property(owner);
+            const saleId = await listing(owner, propertyId, { type: 'sale', price: RUB(900_000_000) });
+            const deal = await call('post', '/deals', buyer, { listingId: saleId });
+            await call('post', `/deals/${deal.id}/agree`, owner);
+            const told = () =>
+                system.notifier.sent.filter((sent) => sent.subject === deal.id).map((sent) => sent.template);
+            await system.outbox.drain();
+
+            await call('post', `/deals/${deal.id}/sign`, buyer);
+            expect(told()).toEqual([]);
+            await system.outbox.drain();
+            expect(told()).toEqual(['deal_signed']);
+            expect(system.notifier.sent.at(-1)).toMatchObject({ recipientId: buyer });
+
+            // The provider is down: the deal closes anyway, and the news arrives with the retry.
+            system.notifier.failuresLeft = 1;
+            const startedAt = clock.time;
+            expect((await call('post', `/deals/${deal.id}/close`, owner)).status).toBe('closed');
+            await system.outbox.drain();
+            expect(told()).toEqual(['deal_signed']);
+
+            clock.time = new Date(startedAt.getTime() + 60_000);
+            await system.outbox.drain();
+            await system.outbox.drain();
+            expect(told()).toEqual(['deal_signed', 'deal_closed']);
+            clock.time = startedAt;
+        });
+
+        it('does not notify about a signing that a synchronous subscriber refused', async () => {
+            const [owner, guest, tenant] = [await account('owner'), await account('guest'), await account('tenant')];
+            const propertyId = await property(owner);
+            const leaseListing = await listing(owner, propertyId, {
+                type: 'long_term_rent',
+                monthlyRent: RUB(8_000_000),
+                deposit: RUB(8_000_000),
+                minTermMonths: 6,
+            });
+            const rentId = await listing(owner, propertyId, shortTerm('instant'));
+            await book(guest, rentId, '2030-04-10', '2030-04-14');
+            const deal = await call('post', '/deals', tenant, {
+                listingId: leaseListing,
+                lease: { startDate: '2030-04-01', months: 12 },
+            });
+            await call('post', `/deals/${deal.id}/agree`, owner);
+
+            await call('post', `/deals/${deal.id}/sign`, tenant, undefined, 409);
+            await system.outbox.drain();
+
+            expect(system.notifier.sent.filter((sent) => sent.subject === deal.id)).toEqual([]);
         });
 
         it('does not let a lease be signed over a guest stay, and takes the property off short-term rent after', async () => {

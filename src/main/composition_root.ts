@@ -4,9 +4,12 @@ import { createBookingModule } from '../modules/booking/index.ts';
 import { createDealModule } from '../modules/deal/index.ts';
 import { createIdentityModule } from '../modules/identity/index.ts';
 import { createListingModule } from '../modules/listing/index.ts';
+import { createNotificationModule } from '../modules/notification/index.ts';
 import { createPropertyModule } from '../modules/property/index.ts';
 import type { Clock, Logger } from '../shared/application/ports.ts';
-import { createInProcessEventBus } from '../shared/infra/events/in_process_event_bus.ts';
+import { createEventBus } from '../shared/infra/events/event_bus.ts';
+import { createOutboxRelay } from '../shared/infra/events/outbox_relay.ts';
+import { FakeNotifier } from '../shared/infra/fake_notifier.ts';
 import { FakePaymentGateway } from '../shared/infra/fake_payment_gateway.ts';
 import { actorMiddleware, errorHandler, requestLogMiddleware } from '../shared/infra/http/http.ts';
 import { systemClock } from '../shared/infra/system_clock.ts';
@@ -17,6 +20,7 @@ export type AppOptions = {
     holdTtlHour: number;
     logger: Logger;
     clock?: Clock;
+    outboxRetryDelaySec?: number;
 };
 
 /**
@@ -29,8 +33,17 @@ export function buildApp(options: AppOptions) {
     const { uow } = persistence;
     const clock = options.clock ?? systemClock;
     const payments = new FakePaymentGateway();
+    const notifier = new FakeNotifier();
     // One bus for the whole process: a module publishes its events here, others subscribe.
-    const events = createInProcessEventBus();
+    const events = createEventBus({ outbox: persistence.outbox, clock });
+    const outbox = createOutboxRelay({
+        outbox: persistence.outbox,
+        bus: events,
+        uow,
+        clock,
+        logger: logger.with({ module: 'outbox' }),
+        retryDelaySec: options.outboxRetryDelaySec,
+    });
 
     const identity = createIdentityModule({ accounts: persistence.accounts });
     const property = createPropertyModule({ properties: persistence.properties, events });
@@ -69,6 +82,8 @@ export function buildApp(options: AppOptions) {
         uow,
     });
 
+    createNotificationModule({ notifier, events });
+
     const app: Express = express();
     app.use(requestLogMiddleware(logger, clock));
     app.use(express.json());
@@ -78,5 +93,5 @@ export function buildApp(options: AppOptions) {
     }
     app.use(errorHandler(logger));
 
-    return { app, payments, booking };
+    return { app, payments, notifier, booking, outbox };
 }

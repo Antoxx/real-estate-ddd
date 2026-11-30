@@ -40,6 +40,7 @@ describe('Deal events', () => {
                 dealId: deal.id,
                 listingId: 'l1',
                 propertyId: 'p1',
+                applicantId: 'a1',
                 lease: { from: '2030-04-01', to: '2031-04-01' },
             },
         ]);

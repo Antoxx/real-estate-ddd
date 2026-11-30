@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Kysely, PostgresDialect, sql, type Transaction } from 'kysely';
+import { Kysely, PostgresDialect, sql, type Generated, type Transaction } from 'kysely';
 import pg from 'pg';
 import type { UnitOfWork } from '../../../application/ports.ts';
 import type { AggregateRoot, Snapshot } from '../../../kernel/aggregate_root.ts';
@@ -41,6 +41,20 @@ export type Database = {
         ref: string;
         date_from: string;
         date_to: string;
+    };
+    /** Events that wait for their asynchronous subscribers, one row per subscriber. */
+    outbox_messages: {
+        id: Generated<string>;
+        subscriber: string;
+        type: string;
+        payload: unknown;
+        request_id: string | null;
+        status: Generated<string>;
+        attempts: Generated<number>;
+        next_attempt_at: Date;
+        created_at: Date;
+        processed_at: Date | null;
+        last_error: string | null;
     };
     booking_calendars: Doc;
     booking_bookings: Doc & { listing_id: string; status: string; hold_expires_at: Date | null };

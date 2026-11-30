@@ -87,6 +87,7 @@ export class Deal extends AggregateRoot<DealId> {
             dealId: this.id,
             listingId: this.listingId,
             propertyId: this.propertyId,
+            applicantId: this.applicantId,
             lease: this.leaseRange,
         };
         this.record(event);

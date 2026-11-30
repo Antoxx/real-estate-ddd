@@ -7,6 +7,7 @@ const schema = z.object({
     DATABASE_URL: z.string().optional(),
     HOLD_TTL_HOUR: z.coerce.number().positive().default(24),
     HOLD_SWEEP_SEC: z.coerce.number().positive().default(60),
+    OUTBOX_POLL_SEC: z.coerce.number().positive().default(1),
     LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
 });
 
@@ -16,6 +17,7 @@ export type Config = {
     databaseUrl?: string;
     holdTtlHour: number;
     holdSweepSec: number;
+    outboxPollSec: number;
     logLevel: LogLevel;
 };
 
@@ -31,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         databaseUrl: parsed.DATABASE_URL,
         holdTtlHour: parsed.HOLD_TTL_HOUR,
         holdSweepSec: parsed.HOLD_SWEEP_SEC,
+        outboxPollSec: parsed.OUTBOX_POLL_SEC,
         logLevel: parsed.LOG_LEVEL,
     };
 }

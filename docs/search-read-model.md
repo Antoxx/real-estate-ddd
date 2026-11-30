@@ -637,4 +637,4 @@ await ctx.events.publish(listing.pullEvents());
 | Адаптер PostgreSQL | `src/modules/listing/adapters/out/persistence/postgres.ts` |
 | Таблица простых строк в памяти | `src/shared/infra/persistence/in_memory.ts`, `InMemoryTable` |
 | Миграции | `src/shared/infra/persistence/postgres/migrations.ts`, `002_listing_search` и `003_listing_search_busy` |
-| Шина событий | `src/shared/infra/events/in_process_event_bus.ts` |
+| Шина событий | `src/shared/infra/events/event_bus.ts` |

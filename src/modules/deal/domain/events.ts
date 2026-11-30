@@ -7,6 +7,7 @@ export type DealSigned = {
     readonly dealId: DealId;
     readonly listingId: ListingId;
     readonly propertyId: PropertyId;
+    readonly applicantId: AccountId;
     readonly lease: DateRange | null;
 };
 

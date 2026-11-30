@@ -99,6 +99,30 @@ const MIGRATIONS: Record<string, Migration> = {
             }
         },
     },
+    '004_outbox': {
+        async up(db: Kysely<unknown>) {
+            const statements = [
+                `create table outbox_messages (
+           id bigserial primary key,
+           subscriber text not null,
+           type text not null,
+           payload jsonb not null,
+           request_id text,
+           status text not null default 'pending',
+           attempts integer not null default 0,
+           next_attempt_at timestamptz not null,
+           created_at timestamptz not null,
+           processed_at timestamptz,
+           last_error text
+         )`,
+                // The relay only ever looks at what is still pending.
+                `create index outbox_pending on outbox_messages (id) where status = 'pending'`,
+            ];
+            for (const statement of statements) {
+                await sql.raw(statement).execute(db);
+            }
+        },
+    },
 };
 
 /** Applies the migrations that have not been applied yet. */

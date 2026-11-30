@@ -5,8 +5,10 @@ import { inMemoryIdentityPersistence, postgresIdentityPersistence } from '../mod
 import { inMemoryListingPersistence, postgresListingPersistence } from '../modules/listing/index.ts';
 import { inMemoryPropertyPersistence, postgresPropertyPersistence } from '../modules/property/index.ts';
 import type { UnitOfWork } from '../shared/application/ports.ts';
+import { inMemoryOutbox } from '../shared/infra/events/in_memory_outbox.ts';
 import { InMemoryDatabase } from '../shared/infra/persistence/in_memory.ts';
 import { PostgresContext } from '../shared/infra/persistence/postgres/database.ts';
+import { postgresOutbox } from '../shared/infra/persistence/postgres/outbox.ts';
 
 /** The one place that knows which database the application runs on. */
 export function inMemoryPersistence() {
@@ -19,6 +21,7 @@ export function inMemoryPersistence() {
         ...inMemoryListingPersistence(db),
         ...inMemoryBookingPersistence(db),
         ...inMemoryDealPersistence(db),
+        outbox: inMemoryOutbox(db),
         uow,
         close: async () => {},
     };
@@ -36,6 +39,7 @@ export function postgresPersistence(connectionString: string): Persistence {
         ...postgresListingPersistence(pg),
         ...postgresBookingPersistence(pg),
         ...postgresDealPersistence(pg),
+        outbox: postgresOutbox(pg),
         uow: pg,
         close: () => pg.close(),
     };

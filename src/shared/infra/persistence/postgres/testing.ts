@@ -16,6 +16,7 @@ const TABLES = [
     'booking_calendars',
     'booking_bookings',
     'deal_deals',
+    'outbox_messages',
 ];
 
 /** Brings the schema up to date and empties every table. */

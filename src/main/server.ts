@@ -10,8 +10,9 @@ const persistence =
 
 const logger = createLogger({ level: config.logLevel, clock: systemClock });
 
-const { app, booking } = buildApp({ persistence, holdTtlHour: config.holdTtlHour, logger });
+const { app, booking, outbox } = buildApp({ persistence, holdTtlHour: config.holdTtlHour, logger });
 const stopHoldExpiry = booking.startHoldExpiry(config.holdSweepSec);
+const stopOutbox = outbox.start(config.outboxPollSec);
 
 const server = app.listen(config.port, () => {
     logger.info('Server started', { port: config.port });
@@ -20,6 +21,7 @@ const server = app.listen(config.port, () => {
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
         stopHoldExpiry();
+        stopOutbox();
         server.close(() => void persistence.close());
     });
 }

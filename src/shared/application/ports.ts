@@ -19,8 +19,10 @@ export type UnitOfWork = {
 };
 
 /**
- * Where a use case announces what its aggregate recorded. Subscribers run before `publish`
- * returns and inside the caller's unit of work: if one of them fails, the whole operation fails.
+ * Where a use case announces what its aggregate recorded. Synchronous subscribers run before
+ * `publish` returns and inside the caller's unit of work: if one of them fails, the whole
+ * operation fails. For asynchronous subscribers the event is stored in the same unit of work
+ * and delivered after it commits. Call it inside `uow.run`.
  */
 export type EventPublisher = {
     publish(events: readonly DomainEvent[]): Promise<void>;
@@ -28,7 +30,22 @@ export type EventPublisher = {
 
 /** Where a driving adapter of a module signs up for the events of another module. */
 export type EventSubscriber = {
+    /**
+     * The handler runs inside the publisher's unit of work and may refuse the whole operation.
+     * For reactions that must be consistent with the cause at once.
+     */
     subscribe<E extends DomainEvent>(type: E['type'], handler: (event: E) => Promise<void>): void;
+    /**
+     * The handler runs after the publisher has committed, in a unit of work of its own, and is
+     * retried when it fails: at least once, so it must tolerate a repeat. It cannot refuse the
+     * operation that caused the event. `subscriber` names the reaction and must stay stable:
+     * deliveries are tracked under it.
+     */
+    subscribeAsync<E extends DomainEvent>(
+        subscriber: string,
+        type: E['type'],
+        handler: (event: E) => Promise<void>,
+    ): void;
 };
 
 /** The closed dictionary of log fields. A new field is added here first, not at the call site. */
@@ -42,6 +59,9 @@ export type LogFields = {
     durationMs?: number;
     port?: number;
     count?: number;
+    subscriber?: string;
+    eventType?: string;
+    attempt?: number;
     error?: unknown;
 };
 
