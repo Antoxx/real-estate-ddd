@@ -75,6 +75,7 @@ export type LogFields = {
     status?: number;
     durationMs?: number;
     port?: number;
+    paymentProvider?: string;
     count?: number;
     subscriber?: string;
     eventType?: string;

@@ -77,12 +77,15 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             assertDescribed(method, path, response.status, response.body);
             return response.body;
         };
-        /** Registers an account and logs in as it; the token is kept for the calls made on its behalf. */
-        const account = async (accountName: string): Promise<string> => {
+        /** Registers an account, logs in as it and puts a card on file; the token is kept for the calls made on its behalf. */
+        const account = async (accountName: string, cardToken: string | null = 'pm_card_visa'): Promise<string> => {
             const email = `u${emails++}@${name}.test`;
             const { id } = await call('post', '/accounts', undefined, { name: accountName, email, password: PASSWORD });
             const { token } = await call('post', '/sessions', undefined, { email, password: PASSWORD });
             tokens.set(id, token);
+            if (cardToken) {
+                await call('post', '/payment-methods', id, { token: cardToken });
+            }
             return id;
         };
         const property = async (owner: string, details: object = APARTMENT): Promise<string> =>
@@ -244,6 +247,78 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             expect((await book(guest, listingId, '2030-03-01', '2030-03-04')).status).toBe('confirmed');
             const tooShort = await book(guest, listingId, '2030-03-10', '2030-03-11', 400);
             expect(tooShort.error.code).toBe('stay_too_short');
+        });
+
+        describe('payments', () => {
+            const DECLINED = 'pm_card_chargeCustomerFail';
+            const chargesFor = (reference: string) =>
+                system.payments.charges.filter((taken) => taken.reference === reference);
+
+            it('shows the card on file without what could charge it, and replaces it with a new one', async () => {
+                const payer = await account('payer', null);
+                await call('get', '/payment-methods/current', payer, undefined, 404);
+                await call('post', '/payment-methods', undefined, { token: 'pm_card_visa' }, 401);
+
+                expect(await call('post', '/payment-methods', payer, { token: 'pm_card_visa' })).toEqual({
+                    brand: 'visa',
+                    last4: '4242',
+                });
+                await call('post', '/payment-methods', payer, { token: DECLINED });
+
+                expect(await call('get', '/payment-methods/current', payer)).toEqual({ brand: 'visa', last4: '0341' });
+            });
+
+            it('refuses a token the provider does not know', async () => {
+                const payer = await account('payer', null);
+
+                const unknown = await call('post', '/payment-methods', payer, { token: 'tok_nothing' }, 409);
+                await call('post', '/payment-methods', payer, { token: 'not a token' }, 400);
+
+                expect(unknown.error.code).toBe('card_refused');
+            });
+
+            it('does not take a booking from a guest who could not pay for it', async () => {
+                const [owner, guest] = [await account('owner'), await account('guest', null)];
+                const listingId = await listing(owner, await property(owner), shortTerm('request'));
+
+                const refused = await book(guest, listingId, '2030-03-01', '2030-03-04', 409);
+                await call('post', '/payment-methods', guest, { token: 'pm_card_visa' });
+
+                expect(refused.error.code).toBe('no_payment_method');
+                expect((await book(guest, listingId, '2030-03-01', '2030-03-04')).status).toBe('requested');
+            });
+
+            it('leaves no booking and no taken dates behind a declined card', async () => {
+                const [owner, broke, guest] = [
+                    await account('owner'),
+                    await account('broke', DECLINED),
+                    await account('guest'),
+                ];
+                const listingId = await listing(owner, await property(owner), shortTerm('instant'));
+
+                const declined = await book(broke, listingId, '2030-03-01', '2030-03-04', 409);
+
+                expect(declined.error.code).toBe('payment_declined');
+                expect((await book(guest, listingId, '2030-03-01', '2030-03-04')).status).toBe('confirmed');
+            });
+
+            it('keeps a request waiting when the card is declined at confirmation, and takes the money once after a new card', async () => {
+                const [owner, guest] = [await account('owner'), await account('guest', DECLINED)];
+                const listingId = await listing(owner, await property(owner), shortTerm('request'));
+                const booking = await book(guest, listingId, '2030-03-01', '2030-03-04');
+
+                const declined = await call('post', `/bookings/${booking.id}/confirm`, owner, undefined, 409);
+                expect(declined.error.code).toBe('payment_declined');
+                expect((await call('get', `/bookings/${booking.id}`, guest)).status).toBe('requested');
+
+                await call('post', '/payment-methods', guest, { token: 'pm_card_visa' });
+                await call('post', `/bookings/${booking.id}/confirm`, owner);
+
+                expect((await call('get', `/bookings/${booking.id}`, guest)).status).toBe('confirmed');
+                expect(chargesFor(booking.id)).toEqual([
+                    { payerId: guest, amount: RUB(1_500_000), reference: booking.id },
+                ]);
+            });
         });
 
         it('does not offer land by the night, nor two sale listings for one property', async () => {

@@ -20,11 +20,6 @@ export const decideBooking =
             const calendar = await ctx.calendars.get(booking.listingId);
             if (decision === 'confirm') {
                 confirmStay(booking, calendar, ctx.clock.now());
-                await ctx.payments.charge({
-                    payerId: booking.guestId,
-                    amount: booking.total,
-                    reference: booking.id,
-                });
             } else {
                 rejectStay(booking, calendar);
             }
@@ -34,5 +29,13 @@ export const decideBooking =
             await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);
             await ctx.events.publish(booking.pullEvents());
+            // Last, so that nothing of ours can still fail once the money is taken.
+            if (decision === 'confirm') {
+                await ctx.payments.charge({
+                    payerId: booking.guestId,
+                    amount: booking.total,
+                    reference: booking.id,
+                });
+            }
             return booking.toSnapshot();
         });

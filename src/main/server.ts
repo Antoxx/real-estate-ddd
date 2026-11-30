@@ -1,4 +1,5 @@
 import { loadConfig } from '../shared/infra/config.ts';
+import { stripePaymentProvider } from '../modules/payment/index.ts';
 import { createLogger } from '../shared/infra/logging/logger.ts';
 import { systemClock } from '../shared/infra/system_clock.ts';
 import { buildApp } from './composition_root.ts';
@@ -16,6 +17,7 @@ const { app, booking, deal, outbox } = buildApp({
     leaseSigningTimeoutMin: config.leaseSigningTimeoutMin,
     sessionTtlHour: config.sessionTtlHour,
     passwordHashCost: config.passwordHashCost,
+    paymentProvider: config.stripeSecretKey ? stripePaymentProvider({ secretKey: config.stripeSecretKey }) : undefined,
     outboxRetentionHour: config.outboxRetentionHour,
     outboxLagAlertSec: config.outboxLagAlertSec,
     opsToken: config.opsToken,
@@ -28,7 +30,7 @@ const stopOutboxPurge = outbox.startPurge(config.outboxPurgeSec);
 const stopOutboxWatch = outbox.startWatch(config.outboxWatchSec);
 
 const server = app.listen(config.port, () => {
-    logger.info('Server started', { port: config.port });
+    logger.info('Server started', { port: config.port, paymentProvider: config.stripeSecretKey ? 'stripe' : 'fake' });
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

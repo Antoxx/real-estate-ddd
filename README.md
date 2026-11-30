@@ -39,12 +39,18 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 
 Аутентификация: `POST /sessions` обменивает почту и пароль на токен, токен присылается в заголовке
 `Authorization: Bearer <токен>`. Подробно — в [docs/authentication.md](./docs/authentication.md).
+
+Платежи идут через Stripe в тестовом режиме, если задан `STRIPE_SECRET_KEY`; без него деньги не
+двигаются. Бронировать может только аккаунт с сохранённой картой. Подробно — в
+[docs/payments.md](./docs/payments.md).
+
 Суммы — в минорных единицах.
 
 | Метод и путь | Действие |
 |---|---|
 | `POST /accounts`, `GET /accounts/:id` | Аккаунт; при регистрации задаётся пароль |
 | `POST /sessions`, `POST /sessions/current/revoke` | Вход и выход |
+| `POST /payment-methods`, `GET /payment-methods/current` | Карта, с которой списываются оплаты |
 | `POST /properties`, `GET /properties/:id` | Объект недвижимости |
 | `POST /agencies`, `POST /agencies/:id/agents` | Агентство и риелторы |
 | `POST /mandates`, `POST /mandates/:id/revoke` | Поручение владельца агентству |

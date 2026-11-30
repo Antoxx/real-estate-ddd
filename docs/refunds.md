@@ -143,7 +143,7 @@ Outbox доставляет не меньше одного раза. Двойн�
 `delivery.id` — идентификатор доставки, одинаковый при каждом повторе. Порт требует от реализации
 платить один раз на ключ.
 
-Заглушка `FakePaymentGateway` ведёт себя как такой провайдер и умеет «потерять ответ» после
+За портом стоит модуль `payment` ([payments.md](./payments.md)). Его `FakePaymentProvider` ведёт себя как такой провайдер и умеет «потерять ответ» после
 выплаты. Сквозной тест проверяет, что деньги при этом возвращаются один раз.
 
 ## 5. Что видит клиент
@@ -207,6 +207,6 @@ Outbox доставляет не меньше одного раза. Двойн�
 | Выплата | `src/modules/booking/application/use_cases/refund_cancelled_stay.ts` |
 | Подписка на собственное событие | `src/modules/booking/adapters/in/events/booking_events.ts` |
 | Порт провайдера | `src/modules/booking/application/ports.ts`, `PaymentGateway` |
-| Заглушка провайдера | `src/shared/infra/fake_payment_gateway.ts` |
+| Что стоит за портом | модуль `payment`, [payments.md](./payments.md) |
 | Доля суммы с округлением | `src/shared/kernel/money.ts`, `percentOf` |
 | Миграция | `src/modules/booking/adapters/out/persistence/postgres_schema.ts`, `002_refund` |

@@ -16,6 +16,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && depcruise src && npm run --silent openapi:check",
+    "stripe:check": "tsx src/main/stripe_check.ts",
     "openapi": "tsx src/main/openapi.ts",
     "openapi:check": "tsx src/main/openapi.ts --check",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" && eslint . --fix",

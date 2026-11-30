@@ -25,6 +25,11 @@ export const requestBooking =
             if (!listing) {
                 throw conflict('listing_not_bookable', 'The listing is not open for short-term booking');
             }
+            // A stay is paid when it is confirmed, maybe days later and without the guest around:
+            // better to refuse now than to let the host confirm what cannot be paid.
+            if (!(await ctx.payments.canCharge(actor.accountId))) {
+                throw conflict('no_payment_method', 'Put a card on file before booking');
+            }
 
             const calendar = await ctx.calendars.get(listing.id);
             const booking = reserveStay({

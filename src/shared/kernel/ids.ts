@@ -16,3 +16,4 @@ export type PropertyId = Id<'Property'>;
 export type ListingId = Id<'Listing'>;
 export type BookingId = Id<'Booking'>;
 export type DealId = Id<'Deal'>;
+export type PaymentId = Id<'Payment'>;

@@ -16,6 +16,11 @@ const schema = z.object({
     OUTBOX_PURGE_SEC: z.coerce.number().positive().default(3600),
     OUTBOX_WATCH_SEC: z.coerce.number().positive().default(60),
     OUTBOX_LAG_ALERT_SEC: z.coerce.number().positive().default(300),
+    // Only keys of test mode: this prototype must not be able to move real money.
+    STRIPE_SECRET_KEY: z
+        .string()
+        .regex(/^(sk|rk)_test_\w+$/, 'Only a Stripe key of test mode (sk_test_… or rk_test_…) is accepted')
+        .optional(),
     OPS_TOKEN: z.string().min(16).optional(),
     LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
 });
@@ -35,6 +40,7 @@ export type Config = {
     outboxPurgeSec: number;
     outboxWatchSec: number;
     outboxLagAlertSec: number;
+    stripeSecretKey?: string;
     opsToken?: string;
     logLevel: LogLevel;
 };
@@ -60,6 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         outboxPurgeSec: parsed.OUTBOX_PURGE_SEC,
         outboxWatchSec: parsed.OUTBOX_WATCH_SEC,
         outboxLagAlertSec: parsed.OUTBOX_LAG_ALERT_SEC,
+        stripeSecretKey: parsed.STRIPE_SECRET_KEY,
         opsToken: parsed.OPS_TOKEN,
         logLevel: parsed.LOG_LEVEL,
     };

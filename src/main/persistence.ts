@@ -3,6 +3,7 @@ import { bookingSchema, inMemoryBookingPersistence, postgresBookingPersistence }
 import { dealSchema, inMemoryDealPersistence, postgresDealPersistence } from '../modules/deal/index.ts';
 import { identitySchema, inMemoryIdentityPersistence, postgresIdentityPersistence } from '../modules/identity/index.ts';
 import { inMemoryListingPersistence, listingSchema, postgresListingPersistence } from '../modules/listing/index.ts';
+import { inMemoryPaymentPersistence, paymentSchema, postgresPaymentPersistence } from '../modules/payment/index.ts';
 import { inMemoryPropertyPersistence, postgresPropertyPersistence, propertySchema } from '../modules/property/index.ts';
 import type { UnitOfWork } from '../shared/application/ports.ts';
 import { inMemoryOutbox } from '../shared/infra/events/in_memory_outbox.ts';
@@ -17,6 +18,7 @@ export function inMemoryPersistence() {
     const uow: UnitOfWork = db;
     return {
         ...inMemoryIdentityPersistence(db),
+        ...inMemoryPaymentPersistence(db),
         ...inMemoryPropertyPersistence(db),
         ...inMemoryAgencyPersistence(db),
         ...inMemoryListingPersistence(db),
@@ -33,6 +35,7 @@ export type Persistence = ReturnType<typeof inMemoryPersistence>;
 /** What the whole application owns in PostgreSQL: one entry per module, each migrated on its own. */
 export const postgresSchemas: readonly ModuleSchema[] = [
     identitySchema,
+    paymentSchema,
     propertySchema,
     agencySchema,
     listingSchema,
@@ -46,6 +49,7 @@ export function postgresPersistence(connectionString: string): Persistence {
     const pg = PostgresContext.connect(connectionString);
     return {
         ...postgresIdentityPersistence(pg),
+        ...postgresPaymentPersistence(pg),
         ...postgresPropertyPersistence(pg),
         ...postgresAgencyPersistence(pg),
         ...postgresListingPersistence(pg),

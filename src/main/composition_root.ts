@@ -5,12 +5,12 @@ import { createDealModule } from '../modules/deal/index.ts';
 import { createIdentityModule } from '../modules/identity/index.ts';
 import { createListingModule } from '../modules/listing/index.ts';
 import { createNotificationModule } from '../modules/notification/index.ts';
+import { createPaymentModule, FakePaymentProvider, type PaymentProvider } from '../modules/payment/index.ts';
 import { createPropertyModule } from '../modules/property/index.ts';
 import type { Clock, Logger } from '../shared/application/ports.ts';
 import { createEventBus } from '../shared/infra/events/event_bus.ts';
 import { createOutboxRelay } from '../shared/infra/events/outbox_relay.ts';
 import { FakeNotifier } from '../shared/infra/fake_notifier.ts';
-import { FakePaymentGateway } from '../shared/infra/fake_payment_gateway.ts';
 import { apiDocsOf } from '../shared/infra/http/api.ts';
 import { buildOpenApi } from '../shared/infra/http/openapi.ts';
 import { opsRouter } from '../shared/infra/http/ops_router.ts';
@@ -38,6 +38,8 @@ export type AppOptions = {
     sessionTtlHour?: number;
     /** The work factor of password hashing, as a power of two. Tests lower it to stay fast. */
     passwordHashCost?: number;
+    /** Who moves the money. Without one nothing is moved: charges and refunds are only remembered. */
+    paymentProvider?: PaymentProvider;
     /** The operator's token; without it the /ops routes do not exist. */
     opsToken?: string;
     leaseSigningTimeoutMin?: number;
@@ -52,7 +54,7 @@ export function buildApp(options: AppOptions) {
     const { persistence, holdTtlHour, logger } = options;
     const { uow } = persistence;
     const clock = options.clock ?? systemClock;
-    const payments = new FakePaymentGateway();
+    const fakePayments = new FakePaymentProvider();
     const notifier = new FakeNotifier();
     // One bus for the whole process: a module publishes its events here, others subscribe.
     const events = createEventBus({ outbox: persistence.outbox, clock });
@@ -93,11 +95,16 @@ export function buildApp(options: AppOptions) {
         clock,
         uow,
     });
+    const payment = createPaymentModule({
+        payers: persistence.payers,
+        payments: persistence.payments,
+        provider: options.paymentProvider ?? fakePayments,
+    });
     const booking = createBookingModule({
         bookings: persistence.bookings,
         calendars: persistence.calendars,
         listing: listing.facade,
-        payments,
+        payments: payment.facade,
         events,
         clock,
         uow,
@@ -107,7 +114,7 @@ export function buildApp(options: AppOptions) {
     const deal = createDealModule({
         deals: persistence.deals,
         listing: listing.facade,
-        payments,
+        payments: payment.facade,
         events,
         clock,
         uow,
@@ -131,7 +138,7 @@ export function buildApp(options: AppOptions) {
             busyDates: await booking.republishTakenDates(),
         }));
 
-    const routers = [identity, property, agency, listing, booking, deal].map((module) => module.router);
+    const routers = [identity, payment, property, agency, listing, booking, deal].map((module) => module.router);
     const operations = options.opsToken ? [opsRouter({ outbox, rebuildSearch }, options.opsToken)] : [];
     // Every route is declared with its description, so the document cannot name a route that
     // does not exist or miss one that does.
@@ -150,5 +157,5 @@ export function buildApp(options: AppOptions) {
     }
     app.use(errorHandler(logger));
 
-    return { app, payments, notifier, booking, deal, outbox, rebuildSearch, apiDocs, openApi };
+    return { app, payments: fakePayments, notifier, booking, deal, outbox, rebuildSearch, apiDocs, openApi };
 }
