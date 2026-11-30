@@ -24,7 +24,7 @@
 | `listing` | Предложение: продажа, длительная или посуточная аренда; поиск | `Listing` | `property`, `agency`, события `deal` и `booking` |
 | `booking` | Посуточная аренда: занятые даты и брони | `Calendar`, `Booking` | `listing`, события `deal` |
 | `deal` | Покупка и длительная аренда от заявки до закрытия | `Deal` | `listing` |
-| `notification` | Уведомления участникам о ходе сделки | — | события `deal` |
+| `notification` | Уведомления гостю, хозяину и заявителю | — | `listing`, события `deal` и `booking` |
 
 Граф зависимостей ацикличен. Порядок сборки модулей в composition root повторяет его.
 
@@ -408,7 +408,12 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 
 Кроме них `Listing` объявляет `listing.published`, `listing.suspended` и `listing.closed`, а
 `Calendar` — `booking.dates_taken` и `booking.dates_released`. На эти события подписан `listing`: по
-ним он ведёт read-модель поиска. Модуль `notification` подписан на события сделки асинхронно.
+ним он ведёт read-модель поиска.
+
+`Booking` объявляет о каждом повороте брони: `booking.requested`, `booking.confirmed`,
+`booking.rejected`, `booking.expired` и `booking.cancelled` с указанием, кто отменил. На них и на
+события сделки асинхронно подписан `notification`: о новости узнаёт та сторона, которая её не
+вызвала. Таблица «событие — кому» — в [docs/outbox.md](./docs/outbox.md), раздел 10.
 
 ## Read-модель поиска
 
@@ -516,7 +521,8 @@ export { postgresBookingPersistence } from './adapters/out/persistence/postgres.
 - Об исходе подписания аренды клиент узнаёт опросом `GET /deals/:id` или из уведомления: способа
   подписаться на изменение сделки нет.
 - Outbox доставляет события только подписчикам внутри этого процесса; брокера сообщений нет.
-- Уведомления — заглушка `FakeNotifier`, и они есть только для сделок.
+- Уведомления — заглушка `FakeNotifier`; при повторе доставки человек может получить одно и то же
+  дважды.
 - У сообщений со статусом `dead` нет ни экрана, ни команды повторной отправки: их видно в таблице
   и в логе.
 - В памяти транзакции выполняются по одной, а запись вне `uow.run` в откат не попадает. Для тестов

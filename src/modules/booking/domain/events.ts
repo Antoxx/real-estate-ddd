@@ -1,5 +1,5 @@
 import type { DateRange } from '../../../shared/kernel/dates.ts';
-import type { ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
+import type { AccountId, BookingId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
 
 /**
  * Dates of a listing are no longer free: held for a request, booked or blocked.
@@ -35,4 +35,34 @@ export type LeaseDatesRefused = {
     readonly propertyId: PropertyId;
     readonly ref: string;
     readonly reason: 'dates_unavailable';
+};
+
+type BookingEvent<TType extends string> = {
+    readonly type: TType;
+    readonly bookingId: BookingId;
+    readonly listingId: ListingId;
+    readonly guestId: AccountId;
+    readonly range: DateRange;
+};
+
+/** A guest asked for dates, and the host has to answer before the hold runs out. */
+export type BookingRequested = BookingEvent<'booking.requested'> & {
+    /** ISO timestamp. */
+    readonly holdExpiresAt: string;
+};
+
+/** The stay is agreed: booked at once or accepted by the host. */
+export type BookingConfirmed = BookingEvent<'booking.confirmed'>;
+
+/** The host declined the request. */
+export type BookingRejected = BookingEvent<'booking.rejected'>;
+
+/** The host did not answer in time. */
+export type BookingExpired = BookingEvent<'booking.expired'>;
+
+export type CancelledBy = 'guest' | 'host' | 'property_sold';
+
+/** A requested or confirmed stay was called off; `by` tells who or what ended it. */
+export type BookingCancelled = BookingEvent<'booking.cancelled'> & {
+    readonly by: CancelledBy;
 };

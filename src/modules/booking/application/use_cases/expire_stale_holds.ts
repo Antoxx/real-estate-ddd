@@ -19,6 +19,7 @@ export const expireStaleHolds = (ctx: BookingContext) => async (): Promise<numbe
             await ctx.calendars.save(calendar);
             await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);
+            await ctx.events.publish(booking.pullEvents());
             expired += 1;
         });
     }

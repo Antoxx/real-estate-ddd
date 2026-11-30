@@ -299,12 +299,88 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             );
             expect(stillOffered).not.toContain(propertyId);
             expect((await call('get', `/bookings/${stay.id}`, guest)).status).toBe('cancelled');
+            await system.outbox.drain();
+            expect(
+                system.notifier.sent.filter((sent) => sent.subject === stay.id).map((sent) => sent.template),
+            ).toEqual(['booking_confirmed', 'booking_cancelled_property_sold']);
             expect(system.payments.charges).toContainEqual({
                 payerId: buyer,
                 amount: RUB(1_500_000_000),
                 reference: deal.id,
             });
             await call('post', '/listings', owner, { propertyId, offer: shortTerm('instant') }, 403);
+        });
+
+        /** What an account was told about one booking, in order. */
+        const toldAbout = (bookingId: string, recipientId: string) =>
+            system.notifier.sent
+                .filter((sent) => sent.subject === bookingId && sent.recipientId === recipientId)
+                .map((sent) => sent.template);
+
+        it('tells the host about a request and the guest about the answer', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const listingId = await listing(owner, await property(owner), shortTerm('request'));
+            const accepted = await book(guest, listingId, '2031-01-10', '2031-01-15');
+            const declined = await book(guest, listingId, '2031-02-10', '2031-02-15');
+
+            expect(toldAbout(accepted.id, owner)).toEqual([]);
+            await system.outbox.drain();
+            expect(toldAbout(accepted.id, owner)).toEqual(['booking_requested']);
+            expect(toldAbout(accepted.id, guest)).toEqual([]);
+
+            await call('post', `/bookings/${accepted.id}/confirm`, owner);
+            await call('post', `/bookings/${declined.id}/reject`, owner);
+            await system.outbox.drain();
+
+            expect(toldAbout(accepted.id, guest)).toEqual(['booking_confirmed']);
+            expect(toldAbout(declined.id, guest)).toEqual(['booking_rejected']);
+            expect(toldAbout(accepted.id, owner)).toEqual(['booking_requested']);
+        });
+
+        it('tells the other side when a stay is called off, and the guest when a request expires', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const instant = await listing(owner, await property(owner), shortTerm('instant'));
+            const onRequest = await listing(owner, await property(owner), shortTerm('request'));
+            const byGuest = await book(guest, instant, '2031-03-10', '2031-03-15');
+            const byHost = await book(guest, instant, '2031-04-10', '2031-04-15');
+            const unanswered = await book(guest, onRequest, '2031-05-10', '2031-05-15');
+            const startedAt = clock.time;
+
+            await call('post', `/bookings/${byGuest.id}/cancel`, guest);
+            await call('post', `/bookings/${byHost.id}/cancel`, owner);
+            clock.time = new Date(startedAt.getTime() + 25 * 3_600_000);
+            await system.booking.expireStaleHolds();
+            await system.outbox.drain();
+
+            expect(toldAbout(byGuest.id, guest)).toEqual(['booking_confirmed']);
+            expect(toldAbout(byGuest.id, owner)).toEqual(['booking_cancelled_by_guest']);
+            expect(toldAbout(byHost.id, guest)).toEqual(['booking_confirmed', 'booking_cancelled_by_host']);
+            expect(toldAbout(byHost.id, owner)).toEqual([]);
+            expect(toldAbout(unanswered.id, guest)).toEqual(['booking_expired']);
+            clock.time = startedAt;
+        });
+
+        it('tells an agent, not the owner, about a request for a listing the agent published', async () => {
+            const [owner, director, guest] = [
+                await account('owner'),
+                await account('director'),
+                await account('guest'),
+            ];
+            const propertyId = await property(owner);
+            const agency = await call('post', '/agencies', director, { name: 'Keys' });
+            await call('post', '/mandates', owner, {
+                propertyId,
+                agencyId: agency.id,
+                offerTypes: ['short_term_rent'],
+                validUntil: '2032-01-01',
+            });
+            const listingId = await listing(director, propertyId, shortTerm('request'));
+
+            const stay = await book(guest, listingId, '2031-06-10', '2031-06-15');
+            await system.outbox.drain();
+
+            expect(toldAbout(stay.id, director)).toEqual(['booking_requested']);
+            expect(toldAbout(stay.id, owner)).toEqual([]);
         });
 
         it('lets only one of two applicants sign when both sign at the same moment', async () => {

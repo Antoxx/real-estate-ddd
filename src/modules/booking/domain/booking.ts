@@ -4,6 +4,14 @@ import { conflict, invariant } from '../../../shared/kernel/errors.ts';
 import { newId, type AccountId, type BookingId, type ListingId } from '../../../shared/kernel/ids.ts';
 import { multiply, type Money } from '../../../shared/kernel/money.ts';
 import type { BookingPolicy } from './booking_policy.ts';
+import type {
+    BookingCancelled,
+    BookingConfirmed,
+    BookingExpired,
+    BookingRejected,
+    BookingRequested,
+    CancelledBy,
+} from './events.ts';
 
 export type BookingStatus = 'requested' | 'confirmed' | 'rejected' | 'cancelled' | 'expired';
 
@@ -55,7 +63,8 @@ export class Booking extends AggregateRoot<BookingId> {
             'stay_too_short',
             `The minimal stay is ${input.minNights} night(s)`,
         );
-        return new Booking(
+        const holdExpiresAt = input.policy.holdExpiresAt(input.now)?.toISOString() ?? null;
+        const booking = new Booking(
             newId(),
             0,
             input.listingId,
@@ -63,8 +72,16 @@ export class Booking extends AggregateRoot<BookingId> {
             input.range,
             multiply(input.nightlyRate, nights(input.range)),
             input.policy.initialStatus,
-            input.policy.holdExpiresAt(input.now)?.toISOString() ?? null,
+            holdExpiresAt,
         );
+        if (holdExpiresAt === null) {
+            const event: BookingConfirmed = booking.#facts('booking.confirmed');
+            booking.record(event);
+        } else {
+            const event: BookingRequested = { ...booking.#facts('booking.requested'), holdExpiresAt };
+            booking.record(event);
+        }
+        return booking;
     }
 
     /** Rebuilds the aggregate from a stored snapshot. No rule is checked: the data was valid when saved. */
@@ -91,18 +108,24 @@ export class Booking extends AggregateRoot<BookingId> {
             throw conflict('hold_expired', 'The booking request has expired');
         }
         this.#finish('confirmed');
+        const event: BookingConfirmed = this.#facts('booking.confirmed');
+        this.record(event);
     }
 
     /** The host declines the request. */
     reject(): void {
         this.#assertStatus('reject', 'requested');
         this.#finish('rejected');
+        const event: BookingRejected = this.#facts('booking.rejected');
+        this.record(event);
     }
 
-    /** The guest or the host calls off a requested or confirmed stay. */
-    cancel(): void {
+    /** A requested or confirmed stay is called off by the guest, by the host or by a sale of the property. */
+    cancel(by: CancelledBy): void {
         this.#assertStatus('cancel', 'requested', 'confirmed');
         this.#finish('cancelled');
+        const event: BookingCancelled = { ...this.#facts('booking.cancelled'), by };
+        this.record(event);
     }
 
     /** Returns false when there is nothing to expire, so a sweep may call it blindly. */
@@ -111,6 +134,8 @@ export class Booking extends AggregateRoot<BookingId> {
             return false;
         }
         this.#finish('expired');
+        const event: BookingExpired = this.#facts('booking.expired');
+        this.record(event);
         return true;
     }
 
@@ -125,6 +150,16 @@ export class Booking extends AggregateRoot<BookingId> {
             total: this.total,
             status: this.#status,
             holdExpiresAt: this.#holdUntil,
+        };
+    }
+
+    #facts<TType extends string>(type: TType) {
+        return {
+            type,
+            bookingId: this.id,
+            listingId: this.listingId,
+            guestId: this.guestId,
+            range: this.range,
         };
     }
 

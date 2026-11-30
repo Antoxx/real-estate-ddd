@@ -87,7 +87,7 @@ export function buildApp(options: AppOptions) {
         logger: logger.with({ module: 'deal' }),
     });
 
-    createNotificationModule({ notifier, events });
+    createNotificationModule({ notifier, listing: listing.facade, events });
 
     const app: Express = express();
     app.use(requestLogMiddleware(logger, clock));

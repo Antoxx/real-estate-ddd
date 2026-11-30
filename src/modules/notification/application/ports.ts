@@ -1,10 +1,22 @@
-import type { AccountId } from '../../../shared/kernel/ids.ts';
+import type { AccountId, ListingId } from '../../../shared/kernel/ids.ts';
+
+export type Template =
+    | 'deal_signed'
+    | 'deal_signing_failed'
+    | 'deal_closed'
+    | 'booking_requested'
+    | 'booking_confirmed'
+    | 'booking_rejected'
+    | 'booking_expired'
+    | 'booking_cancelled_by_guest'
+    | 'booking_cancelled_by_host'
+    | 'booking_cancelled_property_sold';
 
 /** What is told to an account. The wording belongs to whoever delivers it. */
 export type Notification = {
     recipientId: AccountId;
-    template: 'deal_signed' | 'deal_signing_failed' | 'deal_closed';
-    /** What the notification is about: the id of the deal. */
+    template: Template;
+    /** What the notification is about: the id of the deal or of the booking. */
     subject: string;
 };
 
@@ -13,6 +25,12 @@ export type Notifier = {
     send(notification: Notification): Promise<void>;
 };
 
+/** Who stands behind a listing for its guests: the account that offered it, the owner or an agent. */
+export type HostDirectory = {
+    findHost(listingId: ListingId): Promise<AccountId | null>;
+};
+
 export type NotificationContext = {
     notifier: Notifier;
+    hosts: HostDirectory;
 };

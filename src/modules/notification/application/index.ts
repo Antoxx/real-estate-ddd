@@ -1,8 +1,9 @@
 import type { NotificationContext } from './ports.ts';
-import { notifyApplicant } from './use_cases/notify_applicant.ts';
+import { notifyAccount, notifyHost } from './use_cases/notify.ts';
 
 /** Binds every use case of the context to its ports. */
 export const notificationUseCases = (ctx: NotificationContext) => ({
-    notifyApplicant: notifyApplicant(ctx),
+    notifyAccount: notifyAccount(ctx),
+    notifyHost: notifyHost(ctx),
 });
 export type NotificationUseCases = ReturnType<typeof notificationUseCases>;

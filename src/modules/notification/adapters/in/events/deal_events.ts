@@ -1,25 +1,24 @@
 import type { EventSubscriber } from '../../../../../shared/application/ports.ts';
 import type { DealClosed, DealSigned, LeaseSigningFailed } from '../../../../deal/events.ts';
 import type { NotificationUseCases } from '../../../application/index.ts';
+import type { Template } from '../../../application/ports.ts';
+import { SUBSCRIBER } from './subscriber.ts';
 
-const SUBSCRIBER = 'notification';
+type DealNews = DealSigned | LeaseSigningFailed | DealClosed;
 
 /**
  * Asynchronous subscriptions: a notification must not slow a deal down, must not be able to
  * refuse it, and must not be sent for a deal that was rolled back.
  */
 export function subscribeToDealEvents(events: EventSubscriber, useCases: NotificationUseCases): void {
-    events.subscribeAsync<DealSigned>(SUBSCRIBER, 'deal.signed', (event) =>
-        useCases.notifyApplicant({ applicantId: event.applicantId, dealId: event.dealId, template: 'deal_signed' }),
+    const tellApplicant = (template: Template) => (event: DealNews) =>
+        useCases.notifyAccount({ recipientId: event.applicantId, template, subject: event.dealId });
+
+    events.subscribeAsync<DealSigned>(SUBSCRIBER, 'deal.signed', tellApplicant('deal_signed'));
+    events.subscribeAsync<LeaseSigningFailed>(
+        SUBSCRIBER,
+        'deal.lease_signing_failed',
+        tellApplicant('deal_signing_failed'),
     );
-    events.subscribeAsync<LeaseSigningFailed>(SUBSCRIBER, 'deal.lease_signing_failed', (event) =>
-        useCases.notifyApplicant({
-            applicantId: event.applicantId,
-            dealId: event.dealId,
-            template: 'deal_signing_failed',
-        }),
-    );
-    events.subscribeAsync<DealClosed>(SUBSCRIBER, 'deal.closed', (event) =>
-        useCases.notifyApplicant({ applicantId: event.applicantId, dealId: event.dealId, template: 'deal_closed' }),
-    );
+    events.subscribeAsync<DealClosed>(SUBSCRIBER, 'deal.closed', tellApplicant('deal_closed'));
 }

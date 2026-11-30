@@ -39,6 +39,7 @@ export const requestBooking =
             await ctx.calendars.save(calendar);
             await ctx.events.publish(calendar.pullEvents());
             await ctx.bookings.save(booking);
+            await ctx.events.publish(booking.pullEvents());
             if (booking.status === 'confirmed') {
                 await ctx.payments.charge({
                     payerId: booking.guestId,

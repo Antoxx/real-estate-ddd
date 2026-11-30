@@ -85,7 +85,7 @@ describe('stay', () => {
         const cancelled = reserve('2030-02-10', '2030-02-15');
 
         rejectStay(rejected, calendar);
-        cancelStay(cancelled, calendar);
+        cancelStay(cancelled, calendar, 'guest');
 
         expect([rejected.status, cancelled.status]).toEqual(['rejected', 'cancelled']);
         expect(entries()).toEqual([]);

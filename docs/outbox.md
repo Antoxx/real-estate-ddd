@@ -343,46 +343,85 @@ where status = 'dead' and subscriber = 'notification';
 
 ## 10. Пример: модуль `notification`
 
-Первый асинхронный подписчик — новый модуль `src/modules/notification`. Он сообщает заявителю, что
-сделка подписана и что она закрыта.
+Асинхронный подписчик, ради которого outbox и появился, — модуль `src/modules/notification`. Он
+сообщает людям о том, что произошло с их сделкой или бронью.
+
+| Событие | Кому | Шаблон |
+|---|---|---|
+| `deal.signed` | Заявителю | `deal_signed` |
+| `deal.lease_signing_failed` | Заявителю | `deal_signing_failed` |
+| `deal.closed` | Заявителю | `deal_closed` |
+| `booking.requested` | Хозяину | `booking_requested` |
+| `booking.confirmed` | Гостю | `booking_confirmed` |
+| `booking.rejected` | Гостю | `booking_rejected` |
+| `booking.expired` | Гостю | `booking_expired` |
+| `booking.cancelled`, отменил гость | Хозяину | `booking_cancelled_by_guest` |
+| `booking.cancelled`, отменил хозяин | Гостю | `booking_cancelled_by_host` |
+| `booking.cancelled`, объект продан | Гостю | `booking_cancelled_property_sold` |
+
+Правило для брони одно: узнаёт та сторона, которая новость не вызвала.
 
 Модуль необычно мал: у него нет ни домена, ни хранилища, ни HTTP.
 
 ```
 src/modules/notification/
-  application/ports.ts                    порт Notifier
-  application/use_cases/notify_applicant.ts
+  application/ports.ts                порты Notifier и HostDirectory
+  application/use_cases/notify.ts     notifyAccount и notifyHost
   application/index.ts
-  adapters/in/events/deal_events.ts       асинхронные подписки
+  adapters/in/events/deal_events.ts     асинхронные подписки на сделку
+  adapters/in/events/booking_events.ts  асинхронные подписки на бронь
+  adapters/in/events/subscriber.ts      имя подписчика в outbox
+  adapters/out/host_directory.ts        адаптер к фасаду listing
   module.ts
   index.ts
 ```
 
-Подписка:
+Подписка на события брони:
 
 ```ts
-const SUBSCRIBER = 'notification';
+export function subscribeToBookingEvents(events: EventSubscriber, useCases: NotificationUseCases): void {
+    const tellGuest = (template: Template) => (event: BookingNews) =>
+        useCases.notifyAccount({ recipientId: event.guestId, template, subject: event.bookingId });
+    const tellHost = (template: Template) => (event: BookingNews) =>
+        useCases.notifyHost({ listingId: event.listingId, template, subject: event.bookingId });
 
-export function subscribeToDealEvents(events: EventSubscriber, useCases: NotificationUseCases): void {
-    events.subscribeAsync<DealSigned>(SUBSCRIBER, 'deal.signed', (event) =>
-        useCases.notifyApplicant({ applicantId: event.applicantId, dealId: event.dealId, template: 'deal_signed' }),
-    );
-    events.subscribeAsync<DealClosed>(SUBSCRIBER, 'deal.closed', (event) =>
-        useCases.notifyApplicant({ applicantId: event.applicantId, dealId: event.dealId, template: 'deal_closed' }),
-    );
+    events.subscribeAsync<BookingRequested>(SUBSCRIBER, 'booking.requested', tellHost('booking_requested'));
+    events.subscribeAsync<BookingConfirmed>(SUBSCRIBER, 'booking.confirmed', tellGuest('booking_confirmed'));
+    // ...
 }
 ```
+
+### Кому писать
+
+Гость и заявитель названы в самом событии. Хозяина в событии брони нет: `booking` не знает, кто
+стоит за объявлением, и знать не должен. Поэтому `notification` выясняет это сам, через порт
+`HostDirectory`, за которым стоит фасад модуля `listing`.
+
+Хозяином считается тот, кто опубликовал объявление: владелец или риелтор с поручением. Если
+объявление опубликовал риелтор, заявка на бронь придёт ему, а не владельцу; сквозной тест это
+проверяет.
+
+Здесь видна разница между двумя способами получить данные. То, что было истинно в момент события,
+лежит в событии (гость, даты). То, что нужно знать на момент доставки, берётся через фасад
+(хозяин). Для асинхронного подписчика это разные моменты, и выбор не всегда очевиден: если
+владелец сменится между заявкой и доставкой уведомления, письмо уйдёт тому, кто опубликовал
+объявление, то есть прежней стороне.
+
+### Откуда события брони
+
+Их записывает агрегат `Booking`: при создании (`booking.requested` или сразу `booking.confirmed`
+для мгновенной брони), при подтверждении, отклонении, отмене и истечении. Для отмены агрегату
+теперь передают, кто отменил: `booking.cancel(by)`. Ради уведомлений это знание пришлось донести
+от use case до события.
+
+Ради того же в событие `deal.signed` раньше было добавлено поле `applicantId`. Общее правило для
+событий: в них должно быть всё, что подписчик не может или не должен узнавать сам.
 
 Порт `Notifier` реализует заглушка `FakeNotifier`: она запоминает отправленное и умеет по команде
 теста отказывать, чтобы показать повторы. Настоящий провайдер подключается заменой одного адаптера.
 
-Ради этого подписчика в событие `deal.signed` добавлено поле `applicantId`. Это общее правило для
-событий: в них должно быть всё, что нужно подписчику, чтобы не спрашивать модуль-источник обратно.
-Для асинхронного подписчика оно важнее, чем для синхронного: к моменту доставки состояние источника
-могло измениться.
-
-Модуль `deal` о модуле `notification` не знает. Появление уведомлений не потребовало в нём ни одной
-правки, кроме нового поля в событии.
+Модули `deal` и `booking` о модуле `notification` не знают. Появление уведомлений потребовало в
+них только новых событий и полей в событиях.
 
 ## 11. Как написать асинхронного подписчика
 
@@ -497,7 +536,8 @@ from outbox_messages where status = 'dead' order by id;
 - **Только внутри процесса.** Для доставки другим сервисам реле должно публиковать в брокер.
 - **Нет версий событий.** Событие лежит в таблице как JSON; если его форма изменится, пока в
   очереди есть старые сообщения, обработчик получит старую форму.
-- **Уведомления не идемпотентны** и существуют только для двух событий сделки.
+- **Уведомления не идемпотентны**: при сбое после отправки человек получит одно и то же дважды.
+- **Хозяин определяется на момент доставки**, а не на момент события.
 
 ## 15. Где что лежит
 
@@ -513,5 +553,5 @@ from outbox_messages where status = 'dead' order by id;
 | Тесты шины и реле | `src/shared/infra/events/outbox.spec.ts` |
 | Сборка шины и реле | `src/main/composition_root.ts` |
 | Запуск таймера | `src/main/server.ts` |
-| Асинхронный подписчик | `src/modules/notification/adapters/in/events/deal_events.ts` |
+| Асинхронные подписчики | `src/modules/notification/adapters/in/events/deal_events.ts`, `booking_events.ts` |
 | Заглушка провайдера уведомлений | `src/shared/infra/fake_notifier.ts` |

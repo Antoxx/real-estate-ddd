@@ -68,8 +68,9 @@ test/                     сквозные сценарии по HTTP
 
 Граф модулей: `agency → property`; `listing → property, agency`; `booking → listing`;
 `deal → listing`. На события `deal` подписаны `listing`, `booking` и `property`, на события
-`booking` — `listing`, `notification` подписан на события `deal` асинхронно: это зависимость от `<module>/events.ts`, а не от модуля. Новая зависимость
-не должна создавать цикл.
+`booking` — `listing`; `notification → listing` и асинхронно подписан на события `deal` и `booking`.
+Подписка — зависимость от `<module>/events.ts`, а не от модуля. Новая зависимость не должна
+создавать цикл.
 
 ## Соглашения
 

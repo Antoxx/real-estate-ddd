@@ -1,0 +1,32 @@
+import type { EventSubscriber } from '../../../../../shared/application/ports.ts';
+import type {
+    BookingCancelled,
+    BookingConfirmed,
+    BookingExpired,
+    BookingRejected,
+    BookingRequested,
+} from '../../../../booking/events.ts';
+import type { NotificationUseCases } from '../../../application/index.ts';
+import type { Template } from '../../../application/ports.ts';
+import { SUBSCRIBER } from './subscriber.ts';
+
+type BookingNews = BookingRequested | BookingConfirmed | BookingRejected | BookingExpired | BookingCancelled;
+
+/** Who hears about a stay: the side that did not cause the news. */
+export function subscribeToBookingEvents(events: EventSubscriber, useCases: NotificationUseCases): void {
+    const tellGuest = (template: Template) => (event: BookingNews) =>
+        useCases.notifyAccount({ recipientId: event.guestId, template, subject: event.bookingId });
+    const tellHost = (template: Template) => (event: BookingNews) =>
+        useCases.notifyHost({ listingId: event.listingId, template, subject: event.bookingId });
+
+    events.subscribeAsync<BookingRequested>(SUBSCRIBER, 'booking.requested', tellHost('booking_requested'));
+    events.subscribeAsync<BookingConfirmed>(SUBSCRIBER, 'booking.confirmed', tellGuest('booking_confirmed'));
+    events.subscribeAsync<BookingRejected>(SUBSCRIBER, 'booking.rejected', tellGuest('booking_rejected'));
+    events.subscribeAsync<BookingExpired>(SUBSCRIBER, 'booking.expired', tellGuest('booking_expired'));
+    events.subscribeAsync<BookingCancelled>(SUBSCRIBER, 'booking.cancelled', (event) => {
+        if (event.by === 'guest') {
+            return tellHost('booking_cancelled_by_guest')(event);
+        }
+        return tellGuest(event.by === 'host' ? 'booking_cancelled_by_host' : 'booking_cancelled_property_sold')(event);
+    });
+}

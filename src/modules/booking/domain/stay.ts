@@ -4,6 +4,7 @@ import type { Money } from '../../../shared/kernel/money.ts';
 import type { BookingPolicy } from './booking_policy.ts';
 import { Booking } from './booking.ts';
 import type { Calendar } from './calendar.ts';
+import type { CancelledBy } from './events.ts';
 
 /**
  * Domain service. A stay lives in two aggregates: the guest's `Booking` and the `Calendar` of the
@@ -54,9 +55,9 @@ export function rejectStay(booking: Booking, calendar: Calendar): void {
     calendar.release(booking.id);
 }
 
-/** The guest or the host calls the stay off: the booking is cancelled and its dates are free again. */
-export function cancelStay(booking: Booking, calendar: Calendar): void {
-    booking.cancel();
+/** The stay is called off, whoever did it: the booking is cancelled and its dates are free again. */
+export function cancelStay(booking: Booking, calendar: Calendar, by: CancelledBy): void {
+    booking.cancel(by);
     calendar.release(booking.id);
 }
 
