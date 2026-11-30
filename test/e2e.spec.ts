@@ -303,6 +303,10 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             expect(
                 system.notifier.sent.filter((sent) => sent.subject === stay.id).map((sent) => sent.template),
             ).toEqual(['booking_confirmed', 'booking_cancelled_property_sold']);
+            // The guest did not break the promise, so the whole stay is paid back.
+            expect(system.payments.refunds.filter((refund) => refund.reference === stay.id)).toMatchObject([
+                { payeeId: guest, amount: stay.total },
+            ]);
             expect(system.payments.charges).toContainEqual({
                 payerId: buyer,
                 amount: RUB(1_500_000_000),
@@ -383,6 +387,83 @@ function scenarios(name: string, createPersistence: () => Promise<Persistence>, 
             await call('post', `/bookings/${stay.id}/cancel`, owner);
             await system.outbox.drain();
             expect(toldAbout(stay.id, guest)).toEqual(['booking_confirmed', 'booking_cancelled_by_host']);
+            clock.time = startedAt;
+        });
+
+        /** What was paid back for a booking. */
+        const refundsFor = (bookingId: string) =>
+            system.payments.refunds.filter((refund) => refund.reference === bookingId).map((refund) => refund.amount);
+
+        it('pays a guest back by how long before the arrival they cancel', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const stayFrom = async (from: string, to: string) =>
+                book(guest, await listing(owner, await property(owner), shortTerm('instant')), from, to);
+            // Today is 2030-01-01; every stay is two nights for 1 000 000.
+            const [early, late, lastMinute] = [
+                await stayFrom('2030-01-08', '2030-01-10'),
+                await stayFrom('2030-01-07', '2030-01-09'),
+                await stayFrom('2030-01-02', '2030-01-04'),
+            ];
+
+            const answers = [];
+            for (const stay of [early, late, lastMinute]) {
+                answers.push(await call('post', `/bookings/${stay.id}/cancel`, guest));
+            }
+
+            // The amount is decided at once and shown in the answer; the money moves after the commit.
+            expect(answers.map((answer) => answer.refund)).toEqual([RUB(1_000_000), RUB(500_000), RUB(0)]);
+            expect(refundsFor(early.id)).toEqual([]);
+            await system.outbox.drain();
+
+            expect(refundsFor(early.id)).toEqual([RUB(1_000_000)]);
+            expect(refundsFor(late.id)).toEqual([RUB(500_000)]);
+            expect(refundsFor(lastMinute.id)).toEqual([]);
+            expect(system.payments.refunds.find((refund) => refund.reference === early.id)?.payeeId).toBe(guest);
+        });
+
+        it('pays everything back when the host cancels, and nothing for a request that was not paid', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const paid = await book(
+                guest,
+                await listing(owner, await property(owner), shortTerm('instant')),
+                '2030-01-02',
+                '2030-01-04',
+            );
+            const unpaid = await book(
+                guest,
+                await listing(owner, await property(owner), shortTerm('request')),
+                '2030-02-10',
+                '2030-02-12',
+            );
+
+            const byHost = await call('post', `/bookings/${paid.id}/cancel`, owner);
+            const unpaidCancelled = await call('post', `/bookings/${unpaid.id}/cancel`, guest);
+            await system.outbox.drain();
+
+            expect(byHost.refund).toEqual(RUB(1_000_000));
+            expect(refundsFor(paid.id)).toEqual([RUB(1_000_000)]);
+            expect(unpaidCancelled.refund).toEqual(RUB(0));
+            expect(refundsFor(unpaid.id)).toEqual([]);
+        });
+
+        it('pays a refund once even when the provider paid it and the answer was lost', async () => {
+            const [owner, guest] = [await account('owner'), await account('guest')];
+            const stay = await book(
+                guest,
+                await listing(owner, await property(owner), shortTerm('instant')),
+                '2030-03-01',
+                '2030-03-03',
+            );
+            await system.outbox.drain();
+            const startedAt = clock.time;
+
+            system.payments.lostAnswersLeft = 1;
+            await call('post', `/bookings/${stay.id}/cancel`, guest);
+            await system.outbox.drain();
+            clock.time = new Date(startedAt.getTime() + 60_000);
+            await system.outbox.drain();
+
+            expect(refundsFor(stay.id)).toEqual([RUB(1_000_000)]);
             clock.time = startedAt;
         });
 

@@ -162,6 +162,13 @@ const MIGRATIONS: Record<string, Migration> = {
             await sql.raw(`update deal_deals set data = data || '{"signingAttempt": 0}'::jsonb`).execute(db);
         },
     },
+    '008_booking_refund': {
+        async up(db: Kysely<unknown>) {
+            // The new field of the booking snapshot. Stays cancelled before refunds existed keep
+            // null: nothing was decided for them, and nothing is paid back by this migration.
+            await sql.raw(`update booking_bookings set data = data || '{"refund": null}'::jsonb`).execute(db);
+        },
+    },
 };
 
 /** Applies the migrations that have not been applied yet. */

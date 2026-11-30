@@ -42,6 +42,10 @@ export function dateRange(from: string, to: string): DateRange {
 /** Half-open ranges: a departure day does not collide with an arrival on that day. */
 export const overlaps = (a: DateRange, b: DateRange): boolean => a.from < b.to && b.from < a.to;
 
+/** Whole days from one day to another; negative when `to` is earlier. */
+export const daysBetween = (from: LocalDate, to: LocalDate): number =>
+    Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
+
 /** The number of nights in the range. */
 export const nights = (range: DateRange): number =>
     Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS);

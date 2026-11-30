@@ -1,5 +1,6 @@
 import type { Clock, EventPublisher, EventSubscriber, Logger, UnitOfWork } from '../../shared/application/ports.ts';
 import type { ListingFacade } from '../listing/index.ts';
+import { subscribeToBookingEvents } from './adapters/in/events/booking_events.ts';
 import { subscribeToDealEvents } from './adapters/in/events/deal_events.ts';
 import { bookingRouter } from './adapters/in/http/router.ts';
 import { startHoldExpiry } from './adapters/in/scheduler/hold_expiry.ts';
@@ -23,6 +24,7 @@ export type BookingModuleDeps = {
 export function createBookingModule({ logger, events, listing, ...deps }: BookingModuleDeps) {
     const useCases = bookingUseCases({ ...deps, events, listings: listingCatalog(listing) });
     subscribeToDealEvents(events, useCases, logger);
+    subscribeToBookingEvents(events, useCases);
     return {
         router: bookingRouter(useCases),
         expireStaleHolds: useCases.expireStaleHolds,

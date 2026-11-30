@@ -1,5 +1,6 @@
 import type { DateRange } from '../../../shared/kernel/dates.ts';
 import type { AccountId, BookingId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
+import type { Money } from '../../../shared/kernel/money.ts';
 
 /**
  * Dates of a listing are no longer free: held for a request, booked or blocked.
@@ -62,7 +63,11 @@ export type BookingExpired = BookingEvent<'booking.expired'>;
 
 export type CancelledBy = 'guest' | 'host' | 'property_sold';
 
-/** A requested or confirmed stay was called off; `by` tells who or what ended it. */
+/**
+ * A requested or confirmed stay was called off; `by` tells who or what ended it.
+ * `refund` is what the guest is owed back, decided at the moment of the cancellation; it may be zero.
+ */
 export type BookingCancelled = BookingEvent<'booking.cancelled'> & {
     readonly by: CancelledBy;
+    readonly refund: Money;
 };

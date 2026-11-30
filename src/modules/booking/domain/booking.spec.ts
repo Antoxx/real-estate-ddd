@@ -56,7 +56,7 @@ describe('Booking events', () => {
     it('records who called the stay off', () => {
         const cancelled = (['guest', 'host', 'property_sold'] as const).map((by) => {
             const booking = requested();
-            booking.cancel(by);
+            booking.cancel(by, '2030-01-01');
             return booking.pullEvents();
         });
 
@@ -64,6 +64,44 @@ describe('Booking events', () => {
             { type: 'booking.cancelled', by: 'guest' },
             { type: 'booking.cancelled', by: 'host' },
             { type: 'booking.cancelled', by: 'property_sold' },
+        ]);
+    });
+
+    it('owes nothing back for a request that was not paid yet', () => {
+        const booking = requested();
+
+        booking.cancel('host', '2030-01-01');
+
+        expect(booking.toSnapshot().refund).toEqual({ amount: 0, currency: 'RUB' });
+        expect(booking.pullEvents()).toMatchObject([{ type: 'booking.cancelled', refund: { amount: 0 } }]);
+    });
+
+    it('decides the refund of a paid stay by who cancels and how long before the arrival', () => {
+        const refundOf = (by: 'guest' | 'host' | 'property_sold', today: string) => {
+            const booking = place('instant');
+            booking.cancel(by, today);
+            return booking.toSnapshot().refund?.amount;
+        };
+
+        // The stay is 5 nights at 100 from 2030-01-10.
+        expect(refundOf('guest', '2030-01-03')).toBe(500);
+        expect(refundOf('guest', '2030-01-04')).toBe(250);
+        expect(refundOf('guest', '2030-01-08')).toBe(250);
+        expect(refundOf('guest', '2030-01-09')).toBe(0);
+        expect(refundOf('guest', '2030-01-12')).toBe(0);
+        expect(refundOf('host', '2030-01-09')).toBe(500);
+        expect(refundOf('property_sold', '2030-01-12')).toBe(500);
+    });
+
+    it('has no refund until it is cancelled, and carries it in the event when it is', () => {
+        const booking = place('instant');
+        booking.pullEvents();
+        expect(booking.toSnapshot().refund).toBeNull();
+
+        booking.cancel('host', '2030-01-01');
+
+        expect(booking.pullEvents()).toEqual([
+            { type: 'booking.cancelled', ...facts(booking), by: 'host', refund: { amount: 500, currency: 'RUB' } },
         ]);
     });
 
@@ -84,7 +122,7 @@ describe('Booking events', () => {
         booking.pullEvents();
 
         expect(() => booking.confirm(now)).toThrow();
-        expect(() => booking.cancel('guest')).toThrow();
+        expect(() => booking.cancel('guest', '2030-01-01')).toThrow();
         expect(() => requested().confirm(afterHold)).toThrow(/expired/);
         expect(booking.pullEvents()).toEqual([]);
     });

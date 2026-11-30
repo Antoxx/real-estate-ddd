@@ -1,5 +1,5 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
-import type { LocalDate } from '../../../../shared/kernel/dates.ts';
+import { toLocalDate, type LocalDate } from '../../../../shared/kernel/dates.ts';
 import { forbidden, notFound } from '../../../../shared/kernel/errors.ts';
 import type { BookingId, PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { Booking, BookingSnapshot } from '../../domain/booking.ts';
@@ -7,14 +7,14 @@ import type { CancelledBy } from '../../domain/events.ts';
 import { cancelStay } from '../../domain/stay.ts';
 import type { BookingContext } from '../ports.ts';
 
-async function cancel(ctx: BookingContext, booking: Booking, by: CancelledBy): Promise<void> {
+async function cancel(ctx: BookingContext, booking: Booking, by: CancelledBy, today: LocalDate): Promise<void> {
     const calendar = await ctx.calendars.get(booking.listingId);
-    cancelStay(booking, calendar, by);
+    cancelStay(booking, calendar, by, today);
     await ctx.calendars.save(calendar);
     await ctx.events.publish(calendar.pullEvents());
     await ctx.bookings.save(booking);
+    // The refund is not paid here: `booking.cancelled` carries it, and it is paid after the commit.
     await ctx.events.publish(booking.pullEvents());
-    // A refund of a paid booking belongs here once payments are real.
 }
 
 /** The guest, the owner or the owner's agent calls a booking off. */
@@ -30,7 +30,7 @@ export const cancelBooking =
             if (!isGuest && !(await ctx.listings.canManage(booking.listingId, actor.accountId))) {
                 throw forbidden('Only the guest or the host cancels a booking');
             }
-            await cancel(ctx, booking, isGuest ? 'guest' : 'host');
+            await cancel(ctx, booking, isGuest ? 'guest' : 'host', toLocalDate(ctx.clock.now()));
             return booking.toSnapshot();
         });
 
@@ -46,7 +46,7 @@ export const cancelStaysOfSoldProperty =
             for (const listing of await ctx.listings.listShortTermByProperty(input.propertyId)) {
                 const bookings = await ctx.bookings.findActiveByListing(listing.id);
                 for (const booking of bookings.filter((active) => active.range.to > input.from)) {
-                    await cancel(ctx, booking, 'property_sold');
+                    await cancel(ctx, booking, 'property_sold', input.from);
                     cancelled += 1;
                 }
             }

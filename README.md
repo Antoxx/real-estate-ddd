@@ -45,6 +45,6 @@ TEST_DATABASE_URL=postgres://realestate:realestate@localhost:54329/realestate np
 | `GET /listings` | Поиск опубликованных объявлений: `offer_type`, `property_kind`, `max_price`, `city`, `available_from` + `available_to` (свободные даты, только посуточные), `limit`, `offset`. Ответ — `{ items, total }`, дешёвые первыми |
 | `POST /listings/:id/{publish,suspend,close}` | Статус объявления |
 | `POST /bookings`, `GET /bookings/:id` | Посуточная бронь |
-| `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена |
+| `POST /bookings/:id/{confirm,reject,cancel}` | Ответ владельца, отмена. Ответ на отмену содержит `refund` — сумму, которая вернётся гостю |
 | `POST /deals`, `GET /deals/:id` | Заявка на покупку или аренду |
 | `POST /deals/:id/{agree,sign,close,withdraw}` | Ход сделки. Подписание аренды отвечает статусом `signing`; итог (`signed` или возврат в `terms_agreed` с `signingFailure`) виден позже в `GET /deals/:id` |

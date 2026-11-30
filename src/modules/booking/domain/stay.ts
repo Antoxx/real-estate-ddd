@@ -1,4 +1,4 @@
-import type { DateRange } from '../../../shared/kernel/dates.ts';
+import type { DateRange, LocalDate } from '../../../shared/kernel/dates.ts';
 import type { AccountId, ListingId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { BookingPolicy } from './booking_policy.ts';
@@ -56,8 +56,8 @@ export function rejectStay(booking: Booking, calendar: Calendar): void {
 }
 
 /** The stay is called off, whoever did it: the booking is cancelled and its dates are free again. */
-export function cancelStay(booking: Booking, calendar: Calendar, by: CancelledBy): void {
-    booking.cancel(by);
+export function cancelStay(booking: Booking, calendar: Calendar, by: CancelledBy, today: LocalDate): void {
+    booking.cancel(by, today);
     calendar.release(booking.id);
 }
 

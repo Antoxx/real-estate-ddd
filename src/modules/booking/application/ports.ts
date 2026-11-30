@@ -38,6 +38,8 @@ export type ListingCatalog = {
 
 export type PaymentGateway = {
     charge(charge: { payerId: AccountId; amount: Money; reference: string }): Promise<void>;
+    /** Must pay a refund once per `idempotencyKey`, however many times it is asked. */
+    refund(refund: { payeeId: AccountId; amount: Money; reference: string; idempotencyKey: string }): Promise<void>;
 };
 
 export type BookingContext = {

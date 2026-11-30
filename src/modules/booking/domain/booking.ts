@@ -1,9 +1,10 @@
 import { AggregateRoot, type Snapshot } from '../../../shared/kernel/aggregate_root.ts';
-import { nights, toLocalDate, type DateRange } from '../../../shared/kernel/dates.ts';
+import { daysBetween, nights, toLocalDate, type DateRange, type LocalDate } from '../../../shared/kernel/dates.ts';
 import { conflict, invariant } from '../../../shared/kernel/errors.ts';
 import { newId, type AccountId, type BookingId, type ListingId } from '../../../shared/kernel/ids.ts';
-import { multiply, type Money } from '../../../shared/kernel/money.ts';
+import { multiply, nothing, type Money } from '../../../shared/kernel/money.ts';
 import type { BookingPolicy } from './booking_policy.ts';
+import { refundFor } from './cancellation_policy.ts';
 import type {
     BookingCancelled,
     BookingConfirmed,
@@ -22,12 +23,16 @@ export type BookingSnapshot = {
     total: Money;
     status: BookingStatus;
     holdExpiresAt: string | null;
+    /** What goes back to the guest after a cancellation; null while the stay is not cancelled. */
+    refund: Money | null;
 } & Snapshot<BookingId>;
 
 /** A guest's stay. requested -> confirmed | rejected | expired; requested | confirmed -> cancelled. */
 export class Booking extends AggregateRoot<BookingId> {
     #status: BookingStatus;
     #holdUntil: string | null;
+
+    #refund: Money | null;
 
     private constructor(
         id: BookingId,
@@ -38,10 +43,12 @@ export class Booking extends AggregateRoot<BookingId> {
         readonly total: Money,
         status: BookingStatus,
         holdUntil: string | null,
+        refund: Money | null = null,
     ) {
         super(id, version);
         this.#status = status;
         this.#holdUntil = holdUntil;
+        this.#refund = refund;
     }
 
     /**
@@ -86,7 +93,17 @@ export class Booking extends AggregateRoot<BookingId> {
 
     /** Rebuilds the aggregate from a stored snapshot. No rule is checked: the data was valid when saved. */
     static restore(s: BookingSnapshot): Booking {
-        return new Booking(s.id, s.version, s.listingId, s.guestId, s.range, s.total, s.status, s.holdExpiresAt);
+        return new Booking(
+            s.id,
+            s.version,
+            s.listingId,
+            s.guestId,
+            s.range,
+            s.total,
+            s.status,
+            s.holdExpiresAt,
+            s.refund,
+        );
     }
 
     get status(): BookingStatus {
@@ -120,11 +137,17 @@ export class Booking extends AggregateRoot<BookingId> {
         this.record(event);
     }
 
-    /** A requested or confirmed stay is called off by the guest, by the host or by a sale of the property. */
-    cancel(by: CancelledBy): void {
+    /**
+     * A requested or confirmed stay is called off by the guest, by the host or by a sale of the
+     * property. A confirmed stay is paid, so the cancellation policy decides what goes back to
+     * the guest; a request was not paid yet, so nothing does.
+     */
+    cancel(by: CancelledBy, today: LocalDate): void {
         this.#assertStatus('cancel', 'requested', 'confirmed');
+        const paid = this.#status === 'confirmed' ? this.total : nothing(this.total.currency);
+        this.#refund = refundFor({ paid, by, daysBeforeArrival: daysBetween(today, this.range.from) });
         this.#finish('cancelled');
-        const event: BookingCancelled = { ...this.#facts('booking.cancelled'), by };
+        const event: BookingCancelled = { ...this.#facts('booking.cancelled'), by, refund: this.#refund };
         this.record(event);
     }
 
@@ -150,6 +173,7 @@ export class Booking extends AggregateRoot<BookingId> {
             total: this.total,
             status: this.#status,
             holdExpiresAt: this.#holdUntil,
+            refund: this.#refund,
         };
     }
 
