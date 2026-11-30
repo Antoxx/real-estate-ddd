@@ -1,7 +1,9 @@
 import type { LocalDate } from '../../../shared/kernel/dates.ts';
 import { conflict, invariant } from '../../../shared/kernel/errors.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
-import type { Deal, DealTerms } from './deal.ts';
+import type { AccountId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
+import { Deal, type DealTerms } from './deal.ts';
+import type { ListingManagement } from './parties.ts';
 
 /**
  * Domain service. The rules of a deal that a single `Deal` cannot check: what terms follow from
@@ -29,6 +31,38 @@ export function termsFromOffer(offer: ListedOffer, lease?: LeaseRequest): { term
         terms: { kind: 'lease', monthlyRent: offer.monthlyRent, deposit: offer.deposit, ...lease },
         minTermMonths: offer.minTermMonths,
     };
+}
+
+/** A listing as a deal sees it. */
+export type ListedForDeal = {
+    id: ListingId;
+    propertyId: PropertyId;
+    status: 'draft' | 'published' | 'suspended' | 'closed';
+    offer: ListedOffer;
+};
+
+/**
+ * Opens a deal from an application. A deal is applied for on a published listing, on its terms,
+ * and by somebody from outside: the owner's side does not make a deal with itself.
+ */
+export async function applyToListing(
+    application: { listing: ListedForDeal; applicantId: AccountId; lease?: LeaseRequest; today: LocalDate },
+    management: ListingManagement,
+): Promise<Deal> {
+    const { listing, applicantId, lease, today } = application;
+    if (listing.status !== 'published') {
+        throw conflict('listing_not_open', 'The listing is not open for a purchase or a lease');
+    }
+    if (await management.canManage(listing.id, applicantId)) {
+        throw conflict('own_listing', 'The owner or their agent cannot apply to their own listing');
+    }
+    return Deal.open({
+        listingId: listing.id,
+        propertyId: listing.propertyId,
+        applicantId,
+        ...termsFromOffer(listing.offer, lease),
+        today,
+    });
 }
 
 /**

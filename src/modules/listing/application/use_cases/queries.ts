@@ -1,7 +1,8 @@
+import { toLocalDate } from '../../../../shared/kernel/dates.ts';
 import { notFound } from '../../../../shared/kernel/errors.ts';
 import type { AccountId, ListingId, PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { ListingSnapshot } from '../../domain/listing.ts';
-import { canManage } from '../access.ts';
+import { mayManage } from '../../domain/management.ts';
 import type { ListingContext, ListingSearchCriteria, ListingSearchResult } from '../ports.ts';
 
 /** Returns a listing in any status or `not_found`. */
@@ -33,5 +34,11 @@ export const canManageListing =
     async (id: ListingId, accountId: AccountId): Promise<boolean> => {
         const listing = await ctx.listings.findById(id);
         const property = listing && (await ctx.properties.find(listing.propertyId));
-        return !!property && canManage(ctx, accountId, property, listing.offer.type);
+        if (!property) {
+            return false;
+        }
+        return mayManage(
+            { accountId, property, offerType: listing.offer.type, on: toLocalDate(ctx.clock.now()) },
+            ctx.representation,
+        );
     };

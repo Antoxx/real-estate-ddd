@@ -4,6 +4,7 @@ import type { Money } from '../../../shared/kernel/money.ts';
 import type { BookingMode } from '../domain/booking_policy.ts';
 import type { Booking } from '../domain/booking.ts';
 import type { Calendar } from '../domain/calendar.ts';
+import type { Hosting } from '../domain/participants.ts';
 
 export type BookingRepository = {
     save(booking: Booking): Promise<void>;
@@ -30,12 +31,11 @@ export type BookableListing = {
     bookingMode: BookingMode;
 };
 
-export type ListingCatalog = {
+export type ListingCatalog = Hosting & {
     /** Null unless the listing is a published short-term offer. */
     findBookable(listingId: ListingId): Promise<BookableListing | null>;
     /** Every short-term listing of a property, whatever its status. */
     listShortTermByProperty(propertyId: PropertyId): Promise<{ id: ListingId; isClosed: boolean }[]>;
-    canManage(listingId: ListingId, accountId: AccountId): Promise<boolean>;
 };
 
 export type PaymentGateway = {

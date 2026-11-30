@@ -1,8 +1,9 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
 import type { DealId } from '../../../../shared/kernel/ids.ts';
 import type { DealSnapshot } from '../../domain/deal.ts';
+import { assertParty } from '../../domain/parties.ts';
 import type { DealContext } from '../ports.ts';
-import { assertParty, loadDealFor } from './load.ts';
+import { loadDealFor } from './load.ts';
 
 /** A deal is visible to its parties only. */
 export const getDeal =

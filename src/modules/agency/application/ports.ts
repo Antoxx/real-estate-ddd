@@ -1,7 +1,8 @@
 import type { Clock } from '../../../shared/application/ports.ts';
-import type { AccountId, AgencyId, MandateId, PropertyId } from '../../../shared/kernel/ids.ts';
+import type { AgencyId, MandateId, PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Agency } from '../domain/agency.ts';
 import type { Mandate } from '../domain/mandate.ts';
+import type { Ownership } from '../domain/representation.ts';
 
 export type AgencyRepository = {
     save(agency: Agency): Promise<void>;
@@ -14,14 +15,10 @@ export type MandateRepository = {
     findByProperty(propertyId: PropertyId): Promise<Mandate[]>;
 };
 
-/** What the agency context needs to know about properties. */
-export type PropertyDirectory = {
-    findOwner(propertyId: PropertyId): Promise<AccountId | null>;
-};
-
 export type AgencyContext = {
     agencies: AgencyRepository;
     mandates: MandateRepository;
-    properties: PropertyDirectory;
+    /** Answers the question of the rules about mandates; see `domain/representation.ts`. */
+    properties: Ownership;
     clock: Clock;
 };

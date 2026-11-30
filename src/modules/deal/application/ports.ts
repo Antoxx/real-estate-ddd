@@ -1,8 +1,9 @@
 import type { Clock, EventPublisher, UnitOfWork } from '../../../shared/application/ports.ts';
-import type { AccountId, DealId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
+import type { AccountId, DealId, ListingId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { Deal } from '../domain/deal.ts';
-import type { ListedOffer } from '../domain/negotiation.ts';
+import type { ListedForDeal } from '../domain/negotiation.ts';
+import type { ListingManagement } from '../domain/parties.ts';
 
 export type DealRepository = {
     save(deal: Deal): Promise<void>;
@@ -12,17 +13,9 @@ export type DealRepository = {
     findWaitingSince(deadline: Date): Promise<Deal[]>;
 };
 
-/** A listing as the deal context sees it. */
-export type DealListing = {
-    id: ListingId;
-    propertyId: PropertyId;
-    status: 'draft' | 'published' | 'suspended' | 'closed';
-    offer: ListedOffer;
-};
-
-export type ListingCatalog = {
-    find(listingId: ListingId): Promise<DealListing | null>;
-    canManage(listingId: ListingId, accountId: AccountId): Promise<boolean>;
+/** Finds a listing and answers the questions the rules of a deal ask about it. */
+export type ListingCatalog = ListingManagement & {
+    find(listingId: ListingId): Promise<ListedForDeal | null>;
 };
 
 export type PaymentGateway = {

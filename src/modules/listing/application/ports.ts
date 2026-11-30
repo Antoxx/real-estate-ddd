@@ -1,9 +1,10 @@
 import type { Clock, EventPublisher, UnitOfWork } from '../../../shared/application/ports.ts';
-import type { DateRange, LocalDate } from '../../../shared/kernel/dates.ts';
+import type { DateRange } from '../../../shared/kernel/dates.ts';
 import type { AccountId, ListingId, PropertyId } from '../../../shared/kernel/ids.ts';
 import type { Money } from '../../../shared/kernel/money.ts';
 import type { OfferType, PropertyKind } from '../../../shared/kernel/published_language.ts';
 import type { Listing } from '../domain/listing.ts';
+import type { Representation } from '../domain/management.ts';
 
 /**
  * A row of the search read model: one published listing with the data of its property, shaped
@@ -87,20 +88,12 @@ export type PropertyDirectory = {
     find(propertyId: PropertyId): Promise<ListedProperty | null>;
 };
 
-export type MandateChecker = {
-    canActFor(query: {
-        accountId: AccountId;
-        propertyId: PropertyId;
-        offerType: OfferType;
-        on: LocalDate;
-    }): Promise<boolean>;
-};
-
 export type ListingContext = {
     listings: ListingRepository;
     search: ListingSearchIndex;
     properties: PropertyDirectory;
-    mandates: MandateChecker;
+    /** Answers the question of the management rule; see `domain/management.ts`. */
+    representation: Representation;
     events: EventPublisher;
     clock: Clock;
     uow: UnitOfWork;

@@ -1,8 +1,9 @@
 import type { ListingFacade, ListingView } from '../../../listing/index.ts';
-import type { DealListing, ListingCatalog } from '../../application/ports.ts';
+import type { ListingCatalog } from '../../application/ports.ts';
+import type { ListedForDeal } from '../../domain/negotiation.ts';
 
 /** Anti-corruption layer: the deal context takes from a listing only what a deal needs. */
-const toDealListing = (view: ListingView): DealListing => ({
+const toDealListing = (view: ListingView): ListedForDeal => ({
     id: view.id,
     propertyId: view.propertyId,
     status: view.status,

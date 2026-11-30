@@ -1,10 +1,11 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
-import { forbidden, notFound } from '../../../../shared/kernel/errors.ts';
+import { toLocalDate } from '../../../../shared/kernel/dates.ts';
+import { notFound } from '../../../../shared/kernel/errors.ts';
 import type { PropertyId } from '../../../../shared/kernel/ids.ts';
 import { Listing, type ListingSnapshot } from '../../domain/listing.ts';
+import { assertMayManage } from '../../domain/management.ts';
 import type { Offer } from '../../domain/offer.ts';
 import { assertOfferIsUnique } from '../../domain/portfolio.ts';
-import { canManage } from '../access.ts';
 import type { ListingContext } from '../ports.ts';
 
 /** Creates a draft listing for a property the actor may manage. */
@@ -16,9 +17,15 @@ export const createListing =
             if (!property) {
                 throw notFound('Property', input.propertyId);
             }
-            if (!(await canManage(ctx, actor.accountId, property, input.offer.type))) {
-                throw forbidden('Only the owner or an agent with a mandate lists this property');
-            }
+            await assertMayManage(
+                {
+                    accountId: actor.accountId,
+                    property,
+                    offerType: input.offer.type,
+                    on: toLocalDate(ctx.clock.now()),
+                },
+                ctx.representation,
+            );
 
             assertOfferIsUnique(await ctx.listings.findByProperty(property.id), input.offer.type);
 

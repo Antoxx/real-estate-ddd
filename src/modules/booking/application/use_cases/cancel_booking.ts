@@ -1,9 +1,10 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
 import { toLocalDate, type LocalDate } from '../../../../shared/kernel/dates.ts';
-import { forbidden, notFound } from '../../../../shared/kernel/errors.ts';
+import { notFound } from '../../../../shared/kernel/errors.ts';
 import type { BookingId, PropertyId } from '../../../../shared/kernel/ids.ts';
 import type { Booking, BookingSnapshot } from '../../domain/booking.ts';
 import type { CancelledBy } from '../../domain/events.ts';
+import { assertParticipant } from '../../domain/participants.ts';
 import { cancelStay } from '../../domain/stay.ts';
 import type { BookingContext } from '../ports.ts';
 
@@ -26,11 +27,9 @@ export const cancelBooking =
             if (!booking) {
                 throw notFound('Booking', id);
             }
-            const isGuest = booking.guestId === actor.accountId;
-            if (!isGuest && !(await ctx.listings.canManage(booking.listingId, actor.accountId))) {
-                throw forbidden('Only the guest or the host cancels a booking');
-            }
-            await cancel(ctx, booking, isGuest ? 'guest' : 'host', toLocalDate(ctx.clock.now()));
+            // Whoever calls the stay off is one of its two sides, and the side decides the refund.
+            const by = await assertParticipant(booking, actor.accountId, ctx.listings);
+            await cancel(ctx, booking, by, toLocalDate(ctx.clock.now()));
             return booking.toSnapshot();
         });
 

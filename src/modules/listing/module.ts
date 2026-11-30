@@ -26,7 +26,7 @@ export function createListingModule(deps: ListingModuleDeps) {
         listings: deps.listings,
         search: deps.listingSearch,
         properties: propertyDirectory(deps.property),
-        mandates: deps.agency,
+        representation: deps.agency,
         events: deps.events,
         clock: deps.clock,
         uow: deps.uow,

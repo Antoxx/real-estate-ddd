@@ -1,7 +1,8 @@
 import type { Actor } from '../../../../shared/application/ports.ts';
-import { forbidden, notFound } from '../../../../shared/kernel/errors.ts';
+import { notFound } from '../../../../shared/kernel/errors.ts';
 import type { BookingId } from '../../../../shared/kernel/ids.ts';
 import type { BookingSnapshot } from '../../domain/booking.ts';
+import { assertHost } from '../../domain/participants.ts';
 import { confirmStay, rejectStay } from '../../domain/stay.ts';
 import type { BookingContext } from '../ports.ts';
 
@@ -14,9 +15,7 @@ export const decideBooking =
             if (!booking) {
                 throw notFound('Booking', id);
             }
-            if (!(await ctx.listings.canManage(booking.listingId, actor.accountId))) {
-                throw forbidden('Only the owner or an agent with a mandate answers a booking request');
-            }
+            await assertHost(booking, actor.accountId, ctx.listings);
 
             const calendar = await ctx.calendars.get(booking.listingId);
             if (decision === 'confirm') {
